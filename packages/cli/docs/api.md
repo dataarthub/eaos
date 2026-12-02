@@ -682,6 +682,97 @@ Workspace-relative contract-baseline JSON used for compatibility checks.
 
 See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
+<a id="api-ComputeNodeJson"></a>
+
+## [INTERFACE] `ComputeNodeJson`
+
+Declarative non-secret configuration for a single OCI Compute instance in `infra.json`.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface ComputeNodeJson {
+    imageId: string;
+    shape?: string;
+    shapeConfig?: oci.core.InstanceArgs['shapeConfig'];
+    bootVolumeSizeInGbs?: string;
+    assignPublicIp?: boolean;
+    logicalName?: string;
+    protect?: boolean;
+    ignoreChanges?: string[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `imageId` | `string` | Yes | Reviewed OCI image OCID compatible with the selected shape. |
+| `shape` | `string` | No | Optional OCI instance shape; omitted uses the role default (`amdMicro` for edge, `arm` for worker/ai). |
+| `shapeConfig` | `oci.core.InstanceArgs['shapeConfig']` | No | Optional shape resource allocation (`memoryInGbs`, `ocpus`, `vcpus`). |
+| `bootVolumeSizeInGbs` | `string` | No | Optional boot volume size in GiB as an OCI string; omitted uses `50` (`90` for `ai`). |
+| `assignPublicIp` | `boolean` | No | Whether to assign a public IP on the primary VNIC. |
+| `logicalName` | `string` | No | Optional Pulumi logical resource name overriding the default `${appName}-${role}`. |
+| `protect` | `boolean` | No | Optional Pulumi deletion protection flag. |
+| `ignoreChanges` | `string[]` | No | Optional Pulumi `ignoreChanges` paths preserved during existing host adoption. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[OciAdbInfraJson](#api-OciAdbInfraJson) for the complete declarative stack configuration contract.
+
+### Public members
+
+#### `imageId`
+
+Reviewed OCI image OCID compatible with the selected shape.
+
+
+#### `shape`
+
+Optional OCI instance shape; omitted uses the role default (`amdMicro` for edge, `arm` for worker/ai).
+
+
+#### `shapeConfig`
+
+Optional shape resource allocation (`memoryInGbs`, `ocpus`, `vcpus`).
+
+
+#### `bootVolumeSizeInGbs`
+
+Optional boot volume size in GiB as an OCI string; omitted uses `50` (`90` for `ai`).
+
+
+#### `assignPublicIp`
+
+Whether to assign a public IP on the primary VNIC.
+
+
+#### `logicalName`
+
+Optional Pulumi logical resource name overriding the default `${appName}-${role}`.
+
+
+#### `protect`
+
+Optional Pulumi deletion protection flag.
+
+
+#### `ignoreChanges`
+
+Optional Pulumi `ignoreChanges` paths preserved during existing host adoption.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-ContractCheckOptions"></a>
 
 ## [INTERFACE] `ContractCheckOptions`
@@ -860,6 +951,89 @@ Invalid prefix or unrestricted/invalid SSH CIDR fails immediately; provider/reso
 ```typescript
 import { createOciAdbPreset } from '@alneas/eaos-cli/presets/oci-adb'
 export function defineHostResource(args: Parameters<typeof createOciAdbPreset>[1], options?: Parameters<typeof createOciAdbPreset>[2]) { return createOciAdbPreset('example', args, options) }
+```
+
+<a id="api-createOciAdbStackFromConfig"></a>
+
+## [FUNCTION] `createOciAdbStackFromConfig`
+
+Declare OCI resources driven by declarative `infra.json`, skipping omitted optional components and injecting secrets via Pulumi secret Inputs.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+declare function createOciAdbStackFromConfig(raw: OciAdbInfraJson, options?: OciAdbStackOptions): {
+    network: {
+        vcn: _pulumi_oci_core_vcn.Vcn;
+        dhcpOptions: _pulumi_oci_core_dhcpOptions.DhcpOptions;
+        internetGateway: _pulumi_oci_core_internetGateway.InternetGateway;
+        natGateway: _pulumi_oci_core_natGateway.NatGateway;
+        serviceGateway: _pulumi_oci_core_serviceGateway.ServiceGateway | undefined;
+        publicRoutes: _pulumi_oci_core_routeTable.RouteTable;
+        privateRoutes: _pulumi_oci_core_routeTable.RouteTable;
+        publicSecurityList: _pulumi_oci_core_securityList.SecurityList;
+        privateSecurityList: _pulumi_oci_core_securityList.SecurityList;
+        publicSubnet: _pulumi_oci_core_subnet.Subnet;
+        privateSubnet: _pulumi_oci_core_subnet.Subnet;
+    };
+    edge: _pulumi_oci_core_instance.Instance | undefined;
+    worker: _pulumi_oci_core_instance.Instance | undefined;
+    ai: _pulumi_oci_core_instance.Instance | undefined;
+    bastion: _pulumi_oci_bastion_bastion.Bastion | undefined;
+    loadBalancer: {
+        loadBalancer: _pulumi_oci_networkloadbalancer_networkLoadBalancer.NetworkLoadBalancer;
+        listeners: Record<string, OciNlbListenerResources>;
+    } | undefined;
+    database: _pulumi_oci_database_autonomousDatabase.AutonomousDatabase | undefined;
+    vault: _pulumi_oci_kms_vault.Vault | undefined;
+    key: _pulumi_oci_kms_key.Key | undefined;
+    bucket: _pulumi_oci_objectstorage_bucket.Bucket | undefined;
+    skipped: string[];
+    bindings: {
+        bucket?: pulumi.Output<string> | undefined;
+        namespace?: pulumi.Output<string> | undefined;
+        keyId?: pulumi.Output<string> | undefined;
+        vaultId?: pulumi.Output<string> | undefined;
+        databaseId?: pulumi.Output<string> | undefined;
+        databaseConnection?: pulumi.Output<string> | undefined;
+        loadBalancerId?: pulumi.Output<string> | undefined;
+        bastionId?: pulumi.Output<string> | undefined;
+        aiPrivateAddress?: pulumi.Output<string> | undefined;
+        workerPrivateAddress?: pulumi.Output<string> | undefined;
+        edgeHost?: pulumi.Output<string> | undefined;
+        edgePrivateAddress?: pulumi.Output<string> | undefined;
+    };
+};
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `raw` | `OciAdbInfraJson` | Yes | Declarative non-secret `infra.json` object. |
+| `options` | `OciAdbStackOptions` | No | Optional secret inputs (`secrets`), Pulumi `resourceOptions`, and `customize` hook. |
+
+### Returns
+
+`{     network: {         vcn: _pulumi_oci_core_vcn.Vcn;         dhcpOptions: _pulumi_oci_core_dhcpOptions.DhcpOptions;         internetGateway: _pulumi_oci_core_internetGateway.InternetGateway;         natGateway: _pulumi_oci_core_natGateway.NatGateway;         serviceGateway: _pulumi_oci_core_serviceGateway.ServiceGateway \| undefined;         publicRoutes: _pulumi_oci_core_routeTable.RouteTable;         privateRoutes: _pulumi_oci_core_routeTable.RouteTable;         publicSecurityList: _pulumi_oci_core_securityList.SecurityList;         privateSecurityList: _pulumi_oci_core_securityList.SecurityList;         publicSubnet: _pulumi_oci_core_subnet.Subnet;         privateSubnet: _pulumi_oci_core_subnet.Subnet;     };     edge: _pulumi_oci_core_instance.Instance \| undefined;     worker: _pulumi_oci_core_instance.Instance \| undefined;     ai: _pulumi_oci_core_instance.Instance \| undefined;     bastion: _pulumi_oci_bastion_bastion.Bastion \| undefined;     loadBalancer: {         loadBalancer: _pulumi_oci_networkloadbalancer_networkLoadBalancer.NetworkLoadBalancer;         listeners: Record<string, OciNlbListenerResources>;     } \| undefined;     database: _pulumi_oci_database_autonomousDatabase.AutonomousDatabase \| undefined;     vault: _pulumi_oci_kms_vault.Vault \| undefined;     key: _pulumi_oci_kms_key.Key \| undefined;     bucket: _pulumi_oci_objectstorage_bucket.Bucket \| undefined;     skipped: string[];     bindings: {         bucket?: pulumi.Output<string> \| undefined;         namespace?: pulumi.Output<string> \| undefined;         keyId?: pulumi.Output<string> \| undefined;         vaultId?: pulumi.Output<string> \| undefined;         databaseId?: pulumi.Output<string> \| undefined;         databaseConnection?: pulumi.Output<string> \| undefined;         loadBalancerId?: pulumi.Output<string> \| undefined;         bastionId?: pulumi.Output<string> \| undefined;         aiPrivateAddress?: pulumi.Output<string> \| undefined;         workerPrivateAddress?: pulumi.Output<string> \| undefined;         edgeHost?: pulumi.Output<string> \| undefined;         edgePrivateAddress?: pulumi.Output<string> \| undefined;     }; }`
+
+Declared OCI resources (with skipped entries as `undefined`), `skipped` component names, and non-secret `bindings`.
+
+### Remarks
+
+Registers real Pulumi resources when invoked. Omitted optional sections (`worker`, `ai`, `database`, `bastion`, `loadBalancer`) create zero resources. Importing this module alone creates no resources.
+
+### Errors and rejections
+
+Rejects invalid `infra.json`, embedded secrets, or missing required secrets for enabled compute/database components.
+
+### Example
+
+```typescript
+import { createOciAdbStackFromConfig } from '@alneas/eaos-cli/presets/oci-adb'
+export function buildStack(infra: Parameters<typeof createOciAdbStackFromConfig>[0]) { return createOciAdbStackFromConfig(infra) }
 ```
 
 <a id="api-createOciAuthToken"></a>
@@ -2951,6 +3125,62 @@ import { inferContracts } from '@alneas/eaos-cli/plugin-tools'
 export async function checkInferred(root: string) { await inferContracts(root, { plugin: 'notes', check: true }) }
 ```
 
+<a id="api-InfraJsonSyncChange"></a>
+
+## [INTERFACE] `InfraJsonSyncChange`
+
+Single non-secret field difference detected between `infra.json` and exported OCI/Pulumi state.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface InfraJsonSyncChange {
+    path: string;
+    before: unknown;
+    after: unknown;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | `string` | Yes | Dot-separated path inside `OciAdbInfraJson` (for example `compute.edge.shape`). |
+| `before` | `unknown` | Yes | Previous non-secret value in `infra.json`. |
+| `after` | `unknown` | Yes | Observed non-secret value from OCI/Pulumi state. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[planInfraJsonSyncFromState](#api-planInfraJsonSyncFromState) for the drift sync planner.
+
+### Public members
+
+#### `path`
+
+Dot-separated path inside `OciAdbInfraJson` (for example `compute.edge.shape`).
+
+
+#### `before`
+
+Previous non-secret value in `infra.json`.
+
+
+#### `after`
+
+Observed non-secret value from OCI/Pulumi state.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-initializePreset"></a>
 
 ## [FUNCTION] `initializePreset`
@@ -2995,6 +3225,132 @@ Rejects missing preset selection, unsafe paths or existing files that differ fro
 import { initializePreset } from '@alneas/eaos-cli/presets/oci-adb'
 export function initializeHost(root: string) { return initializePreset(root) }
 ```
+
+<a id="api-initOperationsKamal"></a>
+
+## [FUNCTION] `initOperationsKamal`
+
+Initialize minimal defaults-first Kamal boilerplate (`platform.operations.json`, `.kamal/secrets`) inside a host project.
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+declare function initOperationsKamal(cwd: string, options?: InitOperationsKamalOptions): Promise<InitOperationsKamalResult>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cwd` | `string` | Yes | Target host directory. |
+| `options` | `InitOperationsKamalOptions` | No | Template options and overwrite guard (`force=false` by default). |
+
+### Returns
+
+`Promise<InitOperationsKamalResult>`
+
+Relative paths of created files.
+
+### Remarks
+
+Creates no plaintext credentials and omits framework defaults so `platform.operations.json` stays minimal.
+
+### Errors and rejections
+
+Refuses to overwrite existing files unless `force` is true.
+
+### Example
+
+```typescript
+import { initOperationsKamal } from '@alneas/eaos-cli/platform/kamal'
+const init = await initOperationsKamal(process.cwd(), { appName: 'acme', host: 'acme-app' })
+```
+
+<a id="api-InitOperationsKamalOptions"></a>
+
+## [INTERFACE] `InitOperationsKamalOptions`
+
+Options for [initOperationsKamal](#api-initOperationsKamal).
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface InitOperationsKamalOptions extends OperationsBoilerplateOptions {
+    force?: boolean;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `force` | `boolean` | No | Overwrite existing files if present; defaults to `false`. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[initOperationsKamal](#api-initOperationsKamal) for file generation behavior.
+
+### Public members
+
+#### `force`
+
+Overwrite existing files if present; defaults to `false`.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-InitOperationsKamalResult"></a>
+
+## [INTERFACE] `InitOperationsKamalResult`
+
+Result returned by [initOperationsKamal](#api-initOperationsKamal).
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface InitOperationsKamalResult {
+    created: string[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `created` | `string[]` | Yes | Relative paths of files written to disk (`platform.operations.json`, `.kamal/secrets`). |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[initOperationsKamal](#api-initOperationsKamal) for details.
+
+### Public members
+
+#### `created`
+
+Relative paths of files written to disk (`platform.operations.json`, `.kamal/secrets`).
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
 <a id="api-inspectDeploymentStatus"></a>
 
@@ -3959,6 +4315,318 @@ Optional exact display-name filter; omission does not filter profile display nam
 
 See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
+<a id="api-OciAdbInfraJson"></a>
+
+## [INTERFACE] `OciAdbInfraJson`
+
+Declarative, strictly non-secret `infra.json` schema consumed by [createOciAdbStackFromConfig](#api-createOciAdbStackFromConfig).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface OciAdbInfraJson {
+    appName: string;
+    compartmentId: string;
+    availabilityDomain: string;
+    sshCidr: string;
+    objectStorageNamespace?: string;
+    network?: {
+        logicalName?: string;
+        vcnCidr?: string;
+        publicSubnetCidr?: string;
+        privateSubnetCidr?: string;
+        protect?: boolean;
+    };
+    compute?: {
+        edge?: ComputeNodeJson | false;
+        worker?: ComputeNodeJson | false;
+        ai?: ComputeNodeJson | false;
+    };
+    database?: {
+        enabled?: boolean;
+        name: string;
+        version?: string;
+        logicalName?: string;
+        protect?: boolean;
+        ignoreChanges?: string[];
+    } | false;
+    bastion?: {
+        enabled?: boolean;
+        logicalName?: string;
+        clientCidrBlockAllowLists?: string[];
+        maxSessionTtlInSeconds?: number;
+        protect?: boolean;
+    } | false;
+    loadBalancer?: {
+        enabled?: boolean;
+        logicalName?: string;
+        protect?: boolean;
+        ports?: number[];
+    } | false;
+    vault?: {
+        enabled?: boolean;
+        logicalName?: string;
+        keyLogicalName?: string;
+        protect?: boolean;
+    } | false;
+    storage?: {
+        enabled?: boolean;
+        bucketName?: string;
+        logicalName?: string;
+        protect?: boolean;
+    } | false;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `appName` | `string` | Yes | Lowercase resource prefix (`^[a-z][a-z0-9-]{0,48}$`). |
+| `compartmentId` | `string` | Yes | Host-selected OCI compartment OCID. |
+| `availabilityDomain` | `string` | Yes | Reviewed OCI availability domain for Compute resources. |
+| `sshCidr` | `string` | Yes | Explicit restricted IPv4 CIDR allowed for SSH ingress; `/0` is rejected. |
+| `objectStorageNamespace` | `string` | No | OCI Object Storage namespace; required when storage is enabled. |
+| `network` | `{     logicalName?: string;     vcnCidr?: string;     publicSubnetCidr?: string;     privateSubnetCidr?: string;     protect?: boolean; }` | No | Two-subnet VCN configuration; omitted uses standard `10.0.0.0/16` defaults. |
+| `compute` | `{     edge?: ComputeNodeJson \| false;     worker?: ComputeNodeJson \| false;     ai?: ComputeNodeJson \| false; }` | No | Compute nodes; omitted or `false` nodes are skipped without creating resources. |
+| `database` | `{     enabled?: boolean;     name: string;     version?: string;     logicalName?: string;     protect?: boolean;     ignoreChanges?: string[]; } \| false` | No | Autonomous Database declaration; omitted or `false` skips database provisioning. |
+| `bastion` | `{     enabled?: boolean;     logicalName?: string;     clientCidrBlockAllowLists?: string[];     maxSessionTtlInSeconds?: number;     protect?: boolean; } \| false` | No | OCI Bastion declaration; omitted or `false` skips Bastion provisioning. |
+| `loadBalancer` | `{     enabled?: boolean;     logicalName?: string;     protect?: boolean;     ports?: number[]; } \| false` | No | OCI Network Load Balancer targeting `edge`; omitted or `false` skips NLB provisioning. |
+| `vault` | `{     enabled?: boolean;     logicalName?: string;     keyLogicalName?: string;     protect?: boolean; } \| false` | No | OCI KMS Vault and Master Key declaration; enabled by default unless `false`. |
+| `storage` | `{     enabled?: boolean;     bucketName?: string;     logicalName?: string;     protect?: boolean; } \| false` | No | Private Object Storage bucket declaration; enabled when `objectStorageNamespace` is set unless `false`. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[resolveOciAdbInfraJson](#api-resolveOciAdbInfraJson) for validation, secret-key rejection and default resolution.
+
+### Public members
+
+#### `appName`
+
+Lowercase resource prefix (`^[a-z][a-z0-9-]{0,48}$`).
+
+
+#### `compartmentId`
+
+Host-selected OCI compartment OCID.
+
+
+#### `availabilityDomain`
+
+Reviewed OCI availability domain for Compute resources.
+
+
+#### `sshCidr`
+
+Explicit restricted IPv4 CIDR allowed for SSH ingress; `/0` is rejected.
+
+
+#### `objectStorageNamespace`
+
+OCI Object Storage namespace; required when storage is enabled.
+
+
+#### `network`
+
+Two-subnet VCN configuration; omitted uses standard `10.0.0.0/16` defaults.
+
+
+#### `network.logicalName`
+
+Optional VCN prefix overriding `appName`.
+
+
+#### `network.vcnCidr`
+
+Optional VCN CIDR block; defaults to `10.0.0.0/16`.
+
+
+#### `network.publicSubnetCidr`
+
+Optional public subnet CIDR block; defaults to `10.0.0.0/24`.
+
+
+#### `network.privateSubnetCidr`
+
+Optional private subnet CIDR block; defaults to `10.0.1.0/24`.
+
+
+#### `network.protect`
+
+Optional Pulumi deletion protection flag.
+
+
+#### `compute`
+
+Compute nodes; omitted or `false` nodes are skipped without creating resources.
+
+
+#### `compute.edge`
+
+Edge instance configuration or `false` to skip.
+
+
+#### `compute.worker`
+
+Worker instance configuration or `false` to skip.
+
+
+#### `compute.ai`
+
+AI host instance configuration or `false` to skip.
+
+
+#### `database`
+
+Autonomous Database declaration; omitted or `false` skips database provisioning.
+
+
+#### `database.enabled`
+
+Explicitly enable or disable database declaration; defaults to `true` when object is present.
+
+
+#### `database.name`
+
+Database name selected by the host.
+
+
+#### `database.version`
+
+Supported Oracle database version; defaults to `26ai`.
+
+
+#### `database.logicalName`
+
+Optional Pulumi logical resource name overriding `${appName}-db`.
+
+
+#### `database.protect`
+
+Optional Pulumi deletion protection flag; defaults to `true`.
+
+
+#### `database.ignoreChanges`
+
+Optional Pulumi `ignoreChanges` paths.
+
+
+#### `bastion`
+
+OCI Bastion declaration; omitted or `false` skips Bastion provisioning.
+
+
+#### `bastion.enabled`
+
+Explicitly enable or disable Bastion declaration; defaults to `true` when object is present.
+
+
+#### `bastion.logicalName`
+
+Optional Pulumi logical resource name overriding `${appName}-bastion`.
+
+
+#### `bastion.clientCidrBlockAllowLists`
+
+Allowed client CIDR blocks; defaults to `[sshCidr]`.
+
+
+#### `bastion.maxSessionTtlInSeconds`
+
+Maximum session TTL in seconds; defaults to `10800`.
+
+
+#### `bastion.protect`
+
+Optional Pulumi deletion protection flag; defaults to `false`.
+
+
+#### `loadBalancer`
+
+OCI Network Load Balancer targeting `edge`; omitted or `false` skips NLB provisioning.
+
+
+#### `loadBalancer.enabled`
+
+Explicitly enable or disable NLB declaration; defaults to `true` when object is present.
+
+
+#### `loadBalancer.logicalName`
+
+Optional Pulumi logical resource name overriding `${appName}-nlb`.
+
+
+#### `loadBalancer.protect`
+
+Optional Pulumi deletion protection flag; defaults to `false`.
+
+
+#### `loadBalancer.ports`
+
+TCP listener ports; defaults to `[80, 443]`.
+
+
+#### `vault`
+
+OCI KMS Vault and Master Key declaration; enabled by default unless `false`.
+
+
+#### `vault.enabled`
+
+Explicitly enable or disable Vault declaration; defaults to `true`.
+
+
+#### `vault.logicalName`
+
+Optional Vault logical resource name overriding `${appName}-vault`.
+
+
+#### `vault.keyLogicalName`
+
+Optional KMS Master Key logical resource name overriding `${appName}-key`.
+
+
+#### `vault.protect`
+
+Optional Pulumi deletion protection flag; defaults to `true`.
+
+
+#### `storage`
+
+Private Object Storage bucket declaration; enabled when `objectStorageNamespace` is set unless `false`.
+
+
+#### `storage.enabled`
+
+Explicitly enable or disable Object Storage bucket declaration; defaults to `true` when namespace is present.
+
+
+#### `storage.bucketName`
+
+Bucket name; defaults to `${appName}-objects`.
+
+
+#### `storage.logicalName`
+
+Optional Pulumi logical resource name overriding `${appName}-objects`.
+
+
+#### `storage.protect`
+
+Optional Pulumi deletion protection flag; defaults to `true`.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-OciAdbPresetArgs"></a>
 
 ## [INTERFACE] `OciAdbPresetArgs`
@@ -4071,6 +4739,111 @@ Optional worker shape; defaults to VM.Standard.A1.Flex.
 #### `workerShapeConfig`
 
 Optional worker resources; defaults to 2 OCPUs and 12 GiB memory.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OciAdbStackOptions"></a>
+
+## [INTERFACE] `OciAdbStackOptions`
+
+Options accepted by [createOciAdbStackFromConfig](#api-createOciAdbStackFromConfig).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface OciAdbStackOptions {
+    secrets?: OciAdbStackSecrets;
+    resourceOptions?: pulumi.CustomResourceOptions;
+    customize?: (resolved: ResolvedOciAdbInfraJson) => ResolvedOciAdbInfraJson;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `secrets` | `OciAdbStackSecrets` | No | Sensitive Inputs; defaults to `process.env` (`EAOS_ADB_ADMIN_PASSWORD`, `EAOS_SSH_AUTHORIZED_KEYS`). |
+| `resourceOptions` | `pulumi.CustomResourceOptions` | No | Optional Pulumi resource options such as provider, parent, or custom timeouts. |
+| `customize` | `(resolved: ResolvedOciAdbInfraJson) => ResolvedOciAdbInfraJson` | No | Optional host hook to adjust resolved non-secret settings before resources are declared. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[createOciAdbStackFromConfig](#api-createOciAdbStackFromConfig) for the canonical stack builder.
+
+### Public members
+
+#### `secrets`
+
+Sensitive Inputs; defaults to `process.env` (`EAOS_ADB_ADMIN_PASSWORD`, `EAOS_SSH_AUTHORIZED_KEYS`).
+
+
+#### `resourceOptions`
+
+Optional Pulumi resource options such as provider, parent, or custom timeouts.
+
+
+#### `customize`
+
+Optional host hook to adjust resolved non-secret settings before resources are declared.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OciAdbStackSecrets"></a>
+
+## [INTERFACE] `OciAdbStackSecrets`
+
+Sensitive runtime inputs supplied outside `infra.json` (explicitly or via `process.env`).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface OciAdbStackSecrets {
+    adminPassword?: pulumi.Input<string>;
+    sshAuthorizedKeys?: pulumi.Input<string>;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `adminPassword` | `pulumi.Input<string>` | No | ADB `ADMIN` password; falls back to `process.env.EAOS_ADB_ADMIN_PASSWORD` when database is enabled. |
+| `sshAuthorizedKeys` | `pulumi.Input<string>` | No | Authorized SSH public keys; falls back to `process.env.EAOS_SSH_AUTHORIZED_KEYS` when compute is enabled. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[createOciAdbStackFromConfig](#api-createOciAdbStackFromConfig) for stack creation usage.
+
+### Public members
+
+#### `adminPassword`
+
+ADB `ADMIN` password; falls back to `process.env.EAOS_ADB_ADMIN_PASSWORD` when database is enabled.
+
+
+#### `sshAuthorizedKeys`
+
+Authorized SSH public keys; falls back to `process.env.EAOS_SSH_AUTHORIZED_KEYS` when compute is enabled.
 
 
 
@@ -4402,6 +5175,54 @@ Defaults to Docker cloud-init; none suppresses the generated Docker user_data, w
 Shallow native OCI Instance overrides applied after host defaults; nested metadata/source details follow the factory merge policy.
 
 
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-ociComputeProfiles"></a>
+
+## [CONSTANT] `ociComputeProfiles`
+
+Default OCI shapes for small AMD and ARM application hosts. The host supplies its own resource name, image and subnet.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb/infra`.
+
+### Signature
+
+```typescript
+declare const ociComputeProfiles: {
+    readonly amdMicro: {
+        readonly shape: "VM.Standard.E2.1.Micro";
+        readonly shapeConfig: {
+            readonly memoryInGbs: 1;
+            readonly ocpus: 1;
+            readonly vcpus: 2;
+        };
+    };
+    readonly arm: {
+        readonly shape: "VM.Standard.A1.Flex";
+        readonly shapeConfig: {
+            readonly memoryInGbs: 12;
+            readonly ocpus: 2;
+        };
+    };
+};
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| — | — | — | No call parameters. |
+
+### Returns
+
+`Declared constant value.`
+
+### See also
+
+[createOciCompute](#api-createOciCompute) for the canonical usage example and compute factory.
 
 ### Example
 
@@ -5804,6 +6625,955 @@ Optional explicit subprocess environment; when omitted, the real runner inherits
 
 See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
+<a id="api-OperationsBoilerplateOptions"></a>
+
+## [INTERFACE] `OperationsBoilerplateOptions`
+
+Options for [renderOperationsBoilerplate](#api-renderOperationsBoilerplate) and [initOperationsKamal](#api-initOperationsKamal).
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface OperationsBoilerplateOptions {
+    appName?: string;
+    host?: string;
+    registry?: string;
+    namespace?: string;
+    secretPrefix?: string;
+    includeFrontend?: boolean;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `appName` | `string` | No | Application service prefix; defaults to `eaos-platform`. |
+| `host` | `string` | No | SSH host alias; defaults to `app-host`. |
+| `registry` | `string` | No | Registry server host; defaults to `kix.ocir.io`. |
+| `namespace` | `string` | No | Registry namespace/repository prefix; defaults to `<namespace>`. |
+| `secretPrefix` | `string` | No | Secret prefix used in `.kamal/secrets`; defaults to uppercase `appName`. |
+| `includeFrontend` | `boolean` | No | Whether to include an optional minimal `frontend` entry; defaults to `true`. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOperationsBoilerplate](#api-renderOperationsBoilerplate) for minimal defaults-omitted template contents.
+
+### Public members
+
+#### `appName`
+
+Application service prefix; defaults to `eaos-platform`.
+
+
+#### `host`
+
+SSH host alias; defaults to `app-host`.
+
+
+#### `registry`
+
+Registry server host; defaults to `kix.ocir.io`.
+
+
+#### `namespace`
+
+Registry namespace/repository prefix; defaults to `<namespace>`.
+
+
+#### `secretPrefix`
+
+Secret prefix used in `.kamal/secrets`; defaults to uppercase `appName`.
+
+
+#### `includeFrontend`
+
+Whether to include an optional minimal `frontend` entry; defaults to `true`.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OperationsDeploymentJson"></a>
+
+## [INTERFACE] `OperationsDeploymentJson`
+
+Defaults-first `deployment` block inside `platform.operations.json` used to generate Backend and Frontend Kamal configs from a single JSON source of truth.
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface OperationsDeploymentJson {
+    service: string;
+    host: string;
+    sshUser?: string;
+    sshPort?: number;
+    registry: string;
+    repository: string;
+    memory?: string;
+    deployTimeout?: number;
+    registrySecrets?: {
+        username?: string;
+        password?: string;
+    };
+    arch?: ('amd64' | 'arm64')[];
+    volumes?: string[];
+    environment?: {
+        clear?: Record<string, string | number | boolean>;
+        secret?: string[];
+    };
+    frontend?: OperationsFrontendDeploymentJson;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `service` | `string` | Yes | Backend Kamal service name. |
+| `host` | `string` | Yes | SSH host or alias defined in `.ssh/config`. |
+| `sshUser` | `string` | No | Optional SSH user; defaults to `ubuntu`. |
+| `sshPort` | `number` | No | Optional SSH port; defaults to `22`. |
+| `registry` | `string` | Yes | Container registry server host (e.g. `kix.ocir.io`). |
+| `repository` | `string` | Yes | Backend repository path without server host or tag. |
+| `memory` | `string` | No | Optional backend container memory limit; defaults to `256m`. |
+| `deployTimeout` | `number` | No | Optional Kamal `deploy_timeout` in seconds; defaults to `300`. |
+| `registrySecrets` | `{     username?: string;     password?: string; }` | No | Optional registry credential env variable names; defaults to `KAMAL_REGISTRY_USERNAME` and `KAMAL_REGISTRY_PASSWORD`. |
+| `arch` | `('amd64' \| 'arm64')[]` | No | Optional backend Docker build architecture list; defaults to `['amd64']`. |
+| `volumes` | `string[]` | No | Optional backend volume mounts. |
+| `environment` | `{     clear?: Record<string, string \| number \| boolean>;     secret?: string[]; }` | No | Optional environment variable declarations (`clear` non-secrets and `secret` key names only). |
+| `frontend` | `OperationsFrontendDeploymentJson` | No | Optional frontend role configuration; omitted skips frontend Kamal generation. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOperationsKamalConfig](#api-renderOperationsKamalConfig) for defaults applied when optional fields are omitted.
+
+### Public members
+
+#### `service`
+
+Backend Kamal service name.
+
+
+#### `host`
+
+SSH host or alias defined in `.ssh/config`.
+
+
+#### `sshUser`
+
+Optional SSH user; defaults to `ubuntu`.
+
+
+#### `sshPort`
+
+Optional SSH port; defaults to `22`.
+
+
+#### `registry`
+
+Container registry server host (e.g. `kix.ocir.io`).
+
+
+#### `repository`
+
+Backend repository path without server host or tag.
+
+
+#### `memory`
+
+Optional backend container memory limit; defaults to `256m`.
+
+
+#### `deployTimeout`
+
+Optional Kamal `deploy_timeout` in seconds; defaults to `300`.
+
+
+#### `registrySecrets`
+
+Optional registry credential env variable names; defaults to `KAMAL_REGISTRY_USERNAME` and `KAMAL_REGISTRY_PASSWORD`.
+
+
+#### `registrySecrets.username`
+
+Environment binding name for registry username.
+
+
+#### `registrySecrets.password`
+
+Environment binding name for registry password.
+
+
+#### `arch`
+
+Optional backend Docker build architecture list; defaults to `['amd64']`.
+
+
+#### `volumes`
+
+Optional backend volume mounts.
+
+
+#### `environment`
+
+Optional environment variable declarations (`clear` non-secrets and `secret` key names only).
+
+
+#### `environment.clear`
+
+Non-secret literal environment variables; secret-looking keys are rejected.
+
+
+#### `environment.secret`
+
+Environment variable names resolved at deploy time by `.kamal/secrets`.
+
+
+#### `frontend`
+
+Optional frontend role configuration; omitted skips frontend Kamal generation.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OperationsFrontendDeploymentJson"></a>
+
+## [INTERFACE] `OperationsFrontendDeploymentJson`
+
+Optional frontend role overrides inside `platform.operations.json`.
+Omitted fields use framework defaults (`memory: 30m`, `bootLimit: 1`, `retainContainers: 2`, `builder: web/Dockerfile`).
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface OperationsFrontendDeploymentJson {
+    service?: string;
+    repository: string;
+    memory?: string;
+    bootLimit?: number;
+    retainContainers?: number;
+    volumes?: string[];
+    builder?: {
+        dockerfile?: string;
+        context?: string;
+        arch?: ('amd64' | 'arm64')[];
+    };
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `service` | `string` | No | Optional frontend Kamal service name; defaults to `${backendService}-frontend`. |
+| `repository` | `string` | Yes | Registry repository path without server host or tag (e.g. `ax7nrfvfjsbt/corporate-frontend`). |
+| `memory` | `string` | No | Optional container memory limit; defaults to `30m`. |
+| `bootLimit` | `number` | No | Optional Kamal `boot.limit`; defaults to `1`. |
+| `retainContainers` | `number` | No | Optional Kamal `retain_containers`; defaults to `2`. |
+| `volumes` | `string[]` | No | Optional read-only/rw volume bind mounts. |
+| `builder` | `{     dockerfile?: string;     context?: string;     arch?: ('amd64' \| 'arm64')[]; }` | No | Optional Docker build overrides; defaults to `{ local: true, dockerfile: 'web/Dockerfile', context: 'web', arch: ['amd64'] }`. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[OperationsDeploymentJson](#api-OperationsDeploymentJson) for the enclosing deployment configuration.
+
+### Public members
+
+#### `service`
+
+Optional frontend Kamal service name; defaults to `${backendService}-frontend`.
+
+
+#### `repository`
+
+Registry repository path without server host or tag (e.g. `ax7nrfvfjsbt/corporate-frontend`).
+
+
+#### `memory`
+
+Optional container memory limit; defaults to `30m`.
+
+
+#### `bootLimit`
+
+Optional Kamal `boot.limit`; defaults to `1`.
+
+
+#### `retainContainers`
+
+Optional Kamal `retain_containers`; defaults to `2`.
+
+
+#### `volumes`
+
+Optional read-only/rw volume bind mounts.
+
+
+#### `builder`
+
+Optional Docker build overrides; defaults to `{ local: true, dockerfile: 'web/Dockerfile', context: 'web', arch: ['amd64'] }`.
+
+
+#### `builder.dockerfile`
+
+Dockerfile path relative to host root; defaults to `web/Dockerfile`.
+
+
+#### `builder.context`
+
+Build context directory; defaults to `web`.
+
+
+#### `builder.arch`
+
+Target container architectures; defaults to `['amd64']`.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleDriftItem"></a>
+
+## [INTERFACE] `OracleDriftItem`
+
+Single unmanaged schema difference discovered between expected contracts/releases and an observed Oracle snapshot.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleDriftItem {
+    kind: 'table-missing' | 'column-missing' | 'vpd-missing' | 'grant-missing';
+    target: string;
+    detail: string;
+    sql: string;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `kind` | `'table-missing' \| 'column-missing' \| 'vpd-missing' \| 'grant-missing'` | Yes | Drift category covering tables, columns, VPD policies, and privileges. |
+| `target` | `string` | Yes | Uppercase object identifier affected by the drift item. |
+| `detail` | `string` | Yes | Human-readable non-secret explanation of the difference. |
+| `sql` | `string` | Yes | Oracle SQL statement generated to reconcile the drift. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[OracleDriftPlan](#api-OracleDriftPlan) for enclosing drift analysis output.
+
+### Public members
+
+#### `kind`
+
+Drift category covering tables, columns, VPD policies, and privileges.
+
+
+#### `target`
+
+Uppercase object identifier affected by the drift item.
+
+
+#### `detail`
+
+Human-readable non-secret explanation of the difference.
+
+
+#### `sql`
+
+Oracle SQL statement generated to reconcile the drift.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleDriftPlan"></a>
+
+## [INTERFACE] `OracleDriftPlan`
+
+Result returned by [planOracleDriftFromSnapshot](#api-planOracleDriftFromSnapshot).
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleDriftPlan {
+    driftCount: number;
+    items: OracleDriftItem[];
+    formattedSql: string;
+    syncCommands: string[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `driftCount` | `number` | Yes | Total count of detected drift items. |
+| `items` | `OracleDriftItem[]` | Yes | Ordered list of detected table, column, VPD policy, and grant discrepancies. |
+| `formattedSql` | `string` | Yes | Ready-to-review Liquibase Formatted SQL adoption changelog. |
+| `syncCommands` | `string[]` | Yes | Suggested Liquibase `changelog-sync` commands for already-applied databases. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[planOracleDriftFromSnapshot](#api-planOracleDriftFromSnapshot) for usage details.
+
+### Public members
+
+#### `driftCount`
+
+Total count of detected drift items.
+
+
+#### `items`
+
+Ordered list of detected table, column, VPD policy, and grant discrepancies.
+
+
+#### `formattedSql`
+
+Ready-to-review Liquibase Formatted SQL adoption changelog.
+
+
+#### `syncCommands`
+
+Suggested Liquibase `changelog-sync` commands for already-applied databases.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleLiquibaseBaselineOptions"></a>
+
+## [INTERFACE] `OracleLiquibaseBaselineOptions`
+
+Options for generating an idempotent squashed Oracle baseline using `onFail:MARK_RAN`.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleLiquibaseBaselineOptions {
+    version: string;
+    dbName?: string;
+    author?: string;
+    tables: OracleLiquibaseTableSpec[];
+    vpdPolicies?: OracleVpdPolicySpec[];
+    grants?: OracleTableGrantSpec[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `version` | `string` | Yes | Baseline version label included in changeset IDs (for example `202612`). |
+| `dbName` | `string` | No | Optional `SYS_CONTEXT('USERENV','DB_NAME')` guard ensuring the baseline runs only on the intended DB. |
+| `author` | `string` | No | Author attribute written to each changeset header; defaults to `eaos-baseline`. |
+| `tables` | `OracleLiquibaseTableSpec[]` | Yes | Tables included in the squashed baseline. |
+| `vpdPolicies` | `OracleVpdPolicySpec[]` | No | Optional VPD policies included in the squashed baseline. |
+| `grants` | `OracleTableGrantSpec[]` | No | Optional explicit grants included in the squashed baseline. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOracleBaselineSql](#api-renderOracleBaselineSql) for baseline SQL output.
+
+### Public members
+
+#### `version`
+
+Baseline version label included in changeset IDs (for example `202612`).
+
+
+#### `dbName`
+
+Optional `SYS_CONTEXT('USERENV','DB_NAME')` guard ensuring the baseline runs only on the intended DB.
+
+
+#### `author`
+
+Author attribute written to each changeset header; defaults to `eaos-baseline`.
+
+
+#### `tables`
+
+Tables included in the squashed baseline.
+
+
+#### `vpdPolicies`
+
+Optional VPD policies included in the squashed baseline.
+
+
+#### `grants`
+
+Optional explicit grants included in the squashed baseline.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleLiquibaseColumnSpec"></a>
+
+## [INTERFACE] `OracleLiquibaseColumnSpec`
+
+Column definition used when emitting or diffing Oracle Liquibase DDL.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleLiquibaseColumnSpec {
+    name: string;
+    type: string;
+    nullable?: boolean;
+    check?: string;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | Yes | Column identifier (normalized as lowercase in DDL and uppercase in Oracle dictionary comparisons). |
+| `type` | `string` | Yes | Oracle column SQL type (for example `VARCHAR2(256)` or `CLOB`). |
+| `nullable` | `boolean` | No | Whether NULL values are permitted; `false` emits `NOT NULL`. |
+| `check` | `string` | No | Optional inline SQL `CHECK (...)` expression without enclosing parentheses. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[OracleLiquibaseTableSpec](#api-OracleLiquibaseTableSpec) for enclosing table definitions.
+
+### Public members
+
+#### `name`
+
+Column identifier (normalized as lowercase in DDL and uppercase in Oracle dictionary comparisons).
+
+
+#### `type`
+
+Oracle column SQL type (for example `VARCHAR2(256)` or `CLOB`).
+
+
+#### `nullable`
+
+Whether NULL values are permitted; `false` emits `NOT NULL`.
+
+
+#### `check`
+
+Optional inline SQL `CHECK (...)` expression without enclosing parentheses.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleLiquibaseReleaseOptions"></a>
+
+## [INTERFACE] `OracleLiquibaseReleaseOptions`
+
+Options for rendering a new additive Oracle Liquibase Formatted SQL release.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleLiquibaseReleaseOptions {
+    author?: string;
+    idPrefix?: string;
+    logicalFilePath?: string;
+    dbName?: string;
+    schemaName?: string;
+    appUser?: string;
+    tables: OracleLiquibaseTableSpec[];
+    vpdPolicies?: OracleVpdPolicySpec[];
+    grants?: OracleTableGrantSpec[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `author` | `string` | No | Author attribute written to each Liquibase `--changeset` header; defaults to `eaos`. |
+| `idPrefix` | `string` | No | Changeset ID prefix; defaults to `001`. |
+| `logicalFilePath` | `string` | No | Optional `logicalFilePath` metadata comment for stable `DATABASECHANGELOG` tracking. |
+| `dbName` | `string` | No | Optional `SYS_CONTEXT('USERENV','DB_NAME')` guard value enforcing `USER='ADMIN'` and target database identity. |
+| `schemaName` | `string` | No | Owner schema checked in `tableExists` SQL preconditions; defaults to `ADMIN`. |
+| `appUser` | `string` | No | Application DB user granted privileges when `tables` omit custom `grants`; omitted skips default grants unless `grants` is supplied. |
+| `tables` | `OracleLiquibaseTableSpec[]` | Yes | Tables created by this release. |
+| `vpdPolicies` | `OracleVpdPolicySpec[]` | No | Optional VPD policies applied after table creation. |
+| `grants` | `OracleTableGrantSpec[]` | No | Optional explicit grants applied after table creation and VPD policies. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOracleLiquibaseSql](#api-renderOracleLiquibaseSql) for formatting and precondition guarantees.
+
+### Public members
+
+#### `author`
+
+Author attribute written to each Liquibase `--changeset` header; defaults to `eaos`.
+
+
+#### `idPrefix`
+
+Changeset ID prefix; defaults to `001`.
+
+
+#### `logicalFilePath`
+
+Optional `logicalFilePath` metadata comment for stable `DATABASECHANGELOG` tracking.
+
+
+#### `dbName`
+
+Optional `SYS_CONTEXT('USERENV','DB_NAME')` guard value enforcing `USER='ADMIN'` and target database identity.
+
+
+#### `schemaName`
+
+Owner schema checked in `tableExists` SQL preconditions; defaults to `ADMIN`.
+
+
+#### `appUser`
+
+Application DB user granted privileges when `tables` omit custom `grants`; omitted skips default grants unless `grants` is supplied.
+
+
+#### `tables`
+
+Tables created by this release.
+
+
+#### `vpdPolicies`
+
+Optional VPD policies applied after table creation.
+
+
+#### `grants`
+
+Optional explicit grants applied after table creation and VPD policies.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleLiquibaseTableSpec"></a>
+
+## [INTERFACE] `OracleLiquibaseTableSpec`
+
+Table specification used by the Oracle Liquibase release, baseline, and drift helpers.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleLiquibaseTableSpec {
+    name: string;
+    columns: OracleLiquibaseColumnSpec[];
+    primaryKey?: string[];
+    rawCreateSql?: string;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | Yes | Oracle table name. |
+| `columns` | `OracleLiquibaseColumnSpec[]` | Yes | Ordered table column definitions. |
+| `primaryKey` | `string[]` | No | Optional ordered primary-key column names. |
+| `rawCreateSql` | `string` | No | Optional pre-rendered `CREATE TABLE ...` statement overriding column synthesis (used by DataContract releases). |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOracleLiquibaseSql](#api-renderOracleLiquibaseSql) for release SQL rendering.
+
+### Public members
+
+#### `name`
+
+Oracle table name.
+
+
+#### `columns`
+
+Ordered table column definitions.
+
+
+#### `primaryKey`
+
+Optional ordered primary-key column names.
+
+
+#### `rawCreateSql`
+
+Optional pre-rendered `CREATE TABLE ...` statement overriding column synthesis (used by DataContract releases).
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleSchemaSnapshot"></a>
+
+## [INTERFACE] `OracleSchemaSnapshot`
+
+Snapshot of Oracle tables, VPD policies, and object privileges used for offline drift comparison.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleSchemaSnapshot {
+    dbName?: string;
+    tables: OracleLiquibaseTableSpec[];
+    vpdPolicies?: OracleVpdPolicySpec[];
+    grants?: OracleTableGrantSpec[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `dbName` | `string` | No | Optional `SYS_CONTEXT('USERENV','DB_NAME')` guard for generated adoption SQL. |
+| `tables` | `OracleLiquibaseTableSpec[]` | Yes | Tables present in the snapshot. |
+| `vpdPolicies` | `OracleVpdPolicySpec[]` | No | VPD policies present in the snapshot (`USER_POLICIES`). |
+| `grants` | `OracleTableGrantSpec[]` | No | Object grants present in the snapshot (`USER_TAB_PRIVS`). |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[planOracleDriftFromSnapshot](#api-planOracleDriftFromSnapshot) for comparing expected and observed snapshots.
+
+### Public members
+
+#### `dbName`
+
+Optional `SYS_CONTEXT('USERENV','DB_NAME')` guard for generated adoption SQL.
+
+
+#### `tables`
+
+Tables present in the snapshot.
+
+
+#### `vpdPolicies`
+
+VPD policies present in the snapshot (`USER_POLICIES`).
+
+
+#### `grants`
+
+Object grants present in the snapshot (`USER_TAB_PRIVS`).
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleTableGrantSpec"></a>
+
+## [INTERFACE] `OracleTableGrantSpec`
+
+Explicit Oracle object privilege grant specification for application schemas/users (for example `EAOS_APP`).
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleTableGrantSpec {
+    tableName: string;
+    grantee: string;
+    privileges: string[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tableName` | `string` | Yes | Target table name. |
+| `grantee` | `string` | Yes | Database user or role receiving privileges (for example `EAOS_APP`). |
+| `privileges` | `string[]` | Yes | Granted privileges (for example `['SELECT', 'INSERT', 'UPDATE', 'DELETE']`). |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOracleLiquibaseSql](#api-renderOracleLiquibaseSql) for release SQL rendering.
+
+### Public members
+
+#### `tableName`
+
+Target table name.
+
+
+#### `grantee`
+
+Database user or role receiving privileges (for example `EAOS_APP`).
+
+
+#### `privileges`
+
+Granted privileges (for example `['SELECT', 'INSERT', 'UPDATE', 'DELETE']`).
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OracleVpdPolicySpec"></a>
+
+## [INTERFACE] `OracleVpdPolicySpec`
+
+Oracle Virtual Private Database (VPD) row-level security policy attached via `DBMS_RLS.ADD_POLICY`.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+interface OracleVpdPolicySpec {
+    tableName: string;
+    policyName: string;
+    policyFunction: string;
+    functionSchema?: string;
+    statementTypes?: string;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tableName` | `string` | Yes | Target table name protected by the VPD policy. |
+| `policyName` | `string` | Yes | Policy name registered in `USER_POLICIES`. |
+| `policyFunction` | `string` | Yes | Policy predicate function name. |
+| `functionSchema` | `string` | No | Schema owning `policyFunction`; defaults to `ADMIN`. |
+| `statementTypes` | `string` | No | Statement types guarded by the policy; defaults to `SELECT,INSERT,UPDATE,DELETE`. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOracleLiquibaseSql](#api-renderOracleLiquibaseSql) for release SQL rendering.
+
+### Public members
+
+#### `tableName`
+
+Target table name protected by the VPD policy.
+
+
+#### `policyName`
+
+Policy name registered in `USER_POLICIES`.
+
+
+#### `policyFunction`
+
+Policy predicate function name.
+
+
+#### `functionSchema`
+
+Schema owning `policyFunction`; defaults to `ADMIN`.
+
+
+#### `statementTypes`
+
+Statement types guarded by the policy; defaults to `SELECT,INSERT,UPDATE,DELETE`.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-parseSiteOperationsConfig"></a>
 
 ## [FUNCTION] `parseSiteOperationsConfig`
@@ -5880,6 +7650,140 @@ Empty segments cause a TypeError; validate untrusted identifiers first.
 ```typescript
 import { pascalCase } from '@alneas/eaos-cli/plugin-tools'
 const typeName = pascalCase('notes-api')
+```
+
+<a id="api-planInfraJsonSyncFromState"></a>
+
+## [FUNCTION] `planInfraJsonSyncFromState`
+
+Plan non-secret `infra.json` updates from an exported Pulumi state (`pulumi stack export` after `pulumi refresh`) so direct OCI Console/CLI changes can be reflected back into `infra.json`.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+declare function planInfraJsonSyncFromState(current: OciAdbInfraJson, exportedState: PulumiStackExport): PlanInfraJsonSyncResult;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `current` | `OciAdbInfraJson` | Yes | Current declarative `infra.json` object (never mutated). |
+| `exportedState` | `PulumiStackExport` | Yes | Parsed `pulumi stack export` payload. |
+
+### Returns
+
+`PlanInfraJsonSyncResult`
+
+List of non-secret field differences (`changes`) and the updated `next` `OciAdbInfraJson`.
+
+### Remarks
+
+Pure and offline; never reads or copies secrets (`adminPassword`, `metadata`, `ssh_authorized_keys`, `secretContent`).
+
+### Errors and rejections
+
+Rejects invalid `current` configuration via [resolveOciAdbInfraJson](#api-resolveOciAdbInfraJson).
+
+### Example
+
+```typescript
+import { planInfraJsonSyncFromState } from '@alneas/eaos-cli/presets/oci-adb'
+const sync = planInfraJsonSyncFromState(currentInfraJson, exportedStackJson)
+```
+
+<a id="api-PlanInfraJsonSyncResult"></a>
+
+## [INTERFACE] `PlanInfraJsonSyncResult`
+
+Diff plan returned by [planInfraJsonSyncFromState](#api-planInfraJsonSyncFromState).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface PlanInfraJsonSyncResult {
+    changes: InfraJsonSyncChange[];
+    next: OciAdbInfraJson;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `changes` | `InfraJsonSyncChange[]` | Yes | Detected non-secret differences between `infra.json` and exported Pulumi state. |
+| `next` | `OciAdbInfraJson` | Yes | Next `infra.json` object with non-secret drift applied (current object is never mutated). |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[planInfraJsonSyncFromState](#api-planInfraJsonSyncFromState) for usage and non-secret guarantees.
+
+### Public members
+
+#### `changes`
+
+Detected non-secret differences between `infra.json` and exported Pulumi state.
+
+
+#### `next`
+
+Next `infra.json` object with non-secret drift applied (current object is never mutated).
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-planOracleDriftFromSnapshot"></a>
+
+## [FUNCTION] `planOracleDriftFromSnapshot`
+
+Compare expected and observed Oracle schema snapshots (covering tables, columns, VPD policies, and object grants)
+and plan an adoption Formatted SQL changelog plus `liquibase changelog-sync` instruction.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+declare function planOracleDriftFromSnapshot(expected: OracleSchemaSnapshot, observed: OracleSchemaSnapshot): OracleDriftPlan;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `expected` | `OracleSchemaSnapshot` | Yes | Desired schema snapshot derived from DataContracts or reviewed specifications. |
+| `observed` | `OracleSchemaSnapshot` | Yes | Observed live Oracle dictionary snapshot (`USER_TAB_COLUMNS`, `USER_POLICIES`, `USER_TAB_PRIVS`). |
+
+### Returns
+
+`OracleDriftPlan`
+
+Counted drift items, Formatted SQL reconciliation script, and `changelog-sync` guidance.
+
+### Remarks
+
+Pure and offline; reads no live database or credentials directly.
+
+### Errors and rejections
+
+Rejects invalid Oracle identifiers in expected/observed specifications.
+
+### Example
+
+```typescript
+import { planOracleDriftFromSnapshot } from '@alneas/eaos-cli/baseline'
+const drift = planOracleDriftFromSnapshot({ tables: [{ name: 'eaos_notes', columns: [{ name: 'id', type: 'VARCHAR2(256)' }] }] }, { tables: [] })
 ```
 
 <a id="api-planPlatformOperation"></a>
@@ -7196,6 +9100,118 @@ Optional per-role image overrides merged over local appName-backend:dev and appN
 
 See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
+<a id="api-PulumiExportResource"></a>
+
+## [INTERFACE] `PulumiExportResource`
+
+Minimal subset of a `pulumi stack export` resource entry inspected by [planInfraJsonSyncFromState](#api-planInfraJsonSyncFromState).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface PulumiExportResource {
+    urn: string;
+    type: string;
+    inputs?: Record<string, unknown>;
+    outputs?: Record<string, unknown>;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `urn` | `string` | Yes | Pulumi URN identifying resource type and logical name. |
+| `type` | `string` | Yes | Pulumi resource type token. |
+| `inputs` | `Record<string, unknown>` | No | Optional recorded input properties from Pulumi state. |
+| `outputs` | `Record<string, unknown>` | No | Optional recorded output properties from Pulumi state. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[PulumiStackExport](#api-PulumiStackExport) for the enclosing stack export structure.
+
+### Public members
+
+#### `urn`
+
+Pulumi URN identifying resource type and logical name.
+
+
+#### `type`
+
+Pulumi resource type token.
+
+
+#### `inputs`
+
+Optional recorded input properties from Pulumi state.
+
+
+#### `outputs`
+
+Optional recorded output properties from Pulumi state.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-PulumiStackExport"></a>
+
+## [INTERFACE] `PulumiStackExport`
+
+Minimal subset of `pulumi stack export` JSON inspected by [planInfraJsonSyncFromState](#api-planInfraJsonSyncFromState).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface PulumiStackExport {
+    deployment?: {
+        resources?: PulumiExportResource[];
+    };
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `deployment` | `{     resources?: PulumiExportResource[]; }` | No | Stack deployment payload containing exported resources. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[planInfraJsonSyncFromState](#api-planInfraJsonSyncFromState) for the drift sync planner.
+
+### Public members
+
+#### `deployment`
+
+Stack deployment payload containing exported resources.
+
+
+#### `deployment.resources`
+
+Exported Pulumi resource records.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-readDeploymentPlacementConfig"></a>
 
 ## [FUNCTION] `readDeploymentPlacementConfig`
@@ -7292,6 +9308,52 @@ Original UTF-8 JSON file text retained exactly for hashing or inspection.
 ```typescript
 import { readJson } from '@alneas/eaos-cli/platform'
 export function readManifest(path: string) { return readJson(path) }
+```
+
+<a id="api-readJsonInput"></a>
+
+## [FUNCTION] `readJsonInput`
+
+Helper used by CLI commands (`db:liquibase:*`) to read JSON inputs and optionally write Formatted SQL output files.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+declare function readJsonInput<T>(cwd: string, inputPath: string): Promise<T>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cwd` | `string` | Yes | Working directory used for resolving relative input/output paths. |
+| `inputPath` | `string` | Yes | Relative or absolute JSON file path. |
+
+### Returns
+
+`Promise<T>`
+
+Parsed JSON payload.
+
+### Type parameters
+
+- `T`: Expected decoded JSON type.
+
+### Remarks
+
+Pure file-reading helper for local CLI workflows.
+
+### Errors and rejections
+
+Read or JSON parsing failures propagate.
+
+### Example
+
+```typescript
+import { readJsonInput } from '@alneas/eaos-cli/baseline'
+const data = await readJsonInput(process.cwd(), 'contract.json')
 ```
 
 <a id="api-readPlatformPackages"></a>
@@ -8156,6 +10218,286 @@ import { renderOciAdbTemplate } from '@alneas/eaos-cli/presets/oci-adb'
 const files = renderOciAdbTemplate('example-platform')
 ```
 
+<a id="api-renderOperationsBoilerplate"></a>
+
+## [FUNCTION] `renderOperationsBoilerplate`
+
+Render minimal, defaults-omitted boilerplate files (`platform.operations.json` and `.kamal/secrets`) for a host project.
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+declare function renderOperationsBoilerplate(options?: OperationsBoilerplateOptions): Record<string, string>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options` | `OperationsBoilerplateOptions` | No | Host naming, registry, and optional frontend role toggle. |
+
+### Returns
+
+`Record<string, string>`
+
+Map of relative file paths to serialized boilerplate contents with zero plaintext credentials.
+
+### Remarks
+
+Only essential host identifiers are included; standard defaults (`sshUser`, `sshPort`, `memory`, `bootLimit`, `retainContainers`, `builder`) are intentionally omitted and supplied by `renderOperationsKamalConfig`.
+
+### Errors and rejections
+
+Never throws for valid options.
+
+### Example
+
+```typescript
+import { renderOperationsBoilerplate } from '@alneas/eaos-cli/platform/kamal'
+const files = renderOperationsBoilerplate({ appName: 'acme', host: 'acme-app', registry: 'kix.ocir.io' })
+```
+
+<a id="api-renderOperationsKamalConfig"></a>
+
+## [FUNCTION] `renderOperationsKamalConfig`
+
+Render a defaults-first Kamal configuration object (`backend` or `frontend`) from a single `platform.operations.json` `deployment` block.
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+declare function renderOperationsKamalConfig(role: 'backend' | 'frontend', deployment: OperationsDeploymentJson, options?: RenderOperationsKamalOptions): Record<string, unknown>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `role` | `'backend' \| 'frontend'` | Yes | Target Kamal role (`backend` or `frontend`). |
+| `deployment` | `OperationsDeploymentJson` | Yes | Host deployment JSON settings; omitted optional fields resolve to framework defaults. |
+| `options` | `RenderOperationsKamalOptions` | No | Optional root, build context, and host-env SSH binding paths. |
+
+### Returns
+
+`Record<string, unknown>`
+
+Plain JSON-compatible Kamal deployment configuration object (YAML-compatible).
+
+### Remarks
+
+Pure and offline; never reads secret values from BWS or environment variables.
+
+### Errors and rejections
+
+Invalid service/host/repository names, secret-like keys in `environment.clear`, or requesting `frontend` when omitted reject immediately.
+
+### Example
+
+```typescript
+import { renderOperationsKamalConfig } from '@alneas/eaos-cli/platform/kamal'
+const cfg = renderOperationsKamalConfig('frontend', { service: 'demo', host: 'app-host', registry: 'kix.ocir.io', repository: 'ns/demo', frontend: { repository: 'ns/web' } })
+```
+
+<a id="api-RenderOperationsKamalOptions"></a>
+
+## [INTERFACE] `RenderOperationsKamalOptions`
+
+Options for [renderOperationsKamalConfig](#api-renderOperationsKamalConfig).
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface RenderOperationsKamalOptions {
+    root?: string;
+    buildContext?: string;
+    hostEnvFile?: string;
+    sshPublicKeyPath?: string;
+    sshConfigPath?: string;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `root` | `string` | No | Host project root directory used to resolve backend build context; defaults to `'.'`. |
+| `buildContext` | `string` | No | Backend build context directory relative to `root`; defaults to `.eaos/deployments/current`. |
+| `hostEnvFile` | `string` | No | Optional host-only env-file path passed to Docker (`hostEnv`) and paired SSH public key file (`sshPublicKey`). |
+| `sshPublicKeyPath` | `string` | No | Optional SSH public key path paired with `hostEnvFile`. |
+| `sshConfigPath` | `string` | No | Optional SSH config file path included when `sshPublicKeyPath` is supplied. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[renderOperationsKamalConfig](#api-renderOperationsKamalConfig) for usage details.
+
+### Public members
+
+#### `root`
+
+Host project root directory used to resolve backend build context; defaults to `'.'`.
+
+
+#### `buildContext`
+
+Backend build context directory relative to `root`; defaults to `.eaos/deployments/current`.
+
+
+#### `hostEnvFile`
+
+Optional host-only env-file path passed to Docker (`hostEnv`) and paired SSH public key file (`sshPublicKey`).
+
+
+#### `sshPublicKeyPath`
+
+Optional SSH public key path paired with `hostEnvFile`.
+
+
+#### `sshConfigPath`
+
+Optional SSH config file path included when `sshPublicKeyPath` is supplied.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-renderOracleBaselineSql"></a>
+
+## [FUNCTION] `renderOracleBaselineSql`
+
+Render an idempotent squashed Oracle baseline changelog (`onFail:MARK_RAN`) so existing databases pass cleanly
+while fresh databases receive the full baseline DDL, VPD policies, and object grants.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+declare function renderOracleBaselineSql(options: OracleLiquibaseBaselineOptions): string;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options` | `OracleLiquibaseBaselineOptions` | Yes | Baseline version label, optional DB guard, tables, VPD policies, and grants. |
+
+### Returns
+
+`string`
+
+Liquibase Formatted SQL baseline document preserving existing `DATABASECHANGELOG` compatibility.
+
+### Remarks
+
+Existing fine-grained releases can be archived once this baseline is committed; applied history rows remain intact in `DATABASECHANGELOG`.
+
+### Errors and rejections
+
+Rejects invalid Oracle identifiers (`table`, `column`, `dbName`, `policyName`, `grantee`).
+
+### Example
+
+```typescript
+import { renderOracleBaselineSql } from '@alneas/eaos-cli/baseline'
+const sql = renderOracleBaselineSql({ version: '202612', tables: [{ name: 'eaos_notes', columns: [{ name: 'id', type: 'VARCHAR2(256)', nullable: false }], primaryKey: ['id'] }] })
+```
+
+<a id="api-renderOracleLiquibaseFromContract"></a>
+
+## [FUNCTION] `renderOracleLiquibaseFromContract`
+
+Extract Oracle DDL from a reviewed `DataContract` and render an additive Liquibase Formatted SQL release.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+declare function renderOracleLiquibaseFromContract(contract: DataContract, options?: Omit<OracleLiquibaseReleaseOptions, 'tables'>): string;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `contract` | `DataContract` | Yes | Reviewed DataContract containing Oracle SQL migrations and table declarations. |
+| `options` | `Omit<OracleLiquibaseReleaseOptions, 'tables'>` | No | Target database name, optional author/idPrefix, and optional VPD/grant overrides. |
+
+### Returns
+
+`string`
+
+Formatted SQL changelog derived from the DataContract's Oracle DDL statements.
+
+### Remarks
+
+Keeps the DataContract JSON as the single schema authority; the emitted `.sql` release is committed as an immutable Liquibase artifact.
+
+### Errors and rejections
+
+When the contract defines no Oracle SQL statements (`migration.sql.oracle`) or contains invalid identifiers.
+
+### Example
+
+```typescript
+import { renderOracleLiquibaseFromContract } from '@alneas/eaos-cli/baseline'
+const sql = renderOracleLiquibaseFromContract(contract, { dbName: 'ALNEASDB', appUser: 'EAOS_APP' })
+```
+
+<a id="api-renderOracleLiquibaseSql"></a>
+
+## [FUNCTION] `renderOracleLiquibaseSql`
+
+Render an additive Oracle Liquibase Formatted SQL changelog with database identity preconditions,
+`tableExists` SQL guards, optional VPD policies, and explicit object grants.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+declare function renderOracleLiquibaseSql(options: OracleLiquibaseReleaseOptions): string;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options` | `OracleLiquibaseReleaseOptions` | Yes | Release metadata, tables, optional VPD policies, and explicit grants. |
+
+### Returns
+
+`string`
+
+Complete Liquibase Formatted SQL document ready to commit and review via `update-sql`.
+
+### Remarks
+
+Pure and offline; never mutates a database or modifies existing applied changesets.
+
+### Errors and rejections
+
+Rejects invalid Oracle identifiers (`table`, `column`, `dbName`, `appUser`, `policyName`).
+
+### Example
+
+```typescript
+import { renderOracleLiquibaseSql } from '@alneas/eaos-cli/baseline'
+const sql = renderOracleLiquibaseSql({ dbName: 'ALNEASDB', tables: [{ name: 'eaos_notes', columns: [{ name: 'id', type: 'VARCHAR2(256)', nullable: false }], primaryKey: ['id'] }] })
+```
+
 <a id="api-renderPlatform"></a>
 
 ## [FUNCTION] `renderPlatform`
@@ -8215,6 +10557,97 @@ Optional reviewed Google identity-mapper Jsonnet text loaded by the caller; requ
 import { renderPlatform } from '@alneas/eaos-cli/platform/render'
 export function renderHost(...args: Parameters<typeof renderPlatform>) { return renderPlatform(...args) }
 ```
+
+<a id="api-ResolvedComputeNode"></a>
+
+## [INTERFACE] `ResolvedComputeNode`
+
+Resolved Compute node configuration with defaults applied.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface ResolvedComputeNode {
+    imageId: string;
+    shape: string;
+    shapeConfig?: oci.core.InstanceArgs['shapeConfig'];
+    bootVolumeSizeInGbs: string;
+    assignPublicIp: boolean;
+    logicalName: string;
+    protect: boolean;
+    ignoreChanges: string[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `imageId` | `string` | Yes | Reviewed OCI image OCID. |
+| `shape` | `string` | Yes | Resolved OCI instance shape. |
+| `shapeConfig` | `oci.core.InstanceArgs['shapeConfig']` | No | Optional shape resource allocation. |
+| `bootVolumeSizeInGbs` | `string` | Yes | Boot volume size in GiB as an OCI string. |
+| `assignPublicIp` | `boolean` | Yes | Whether a public IP is assigned to the VNIC. |
+| `logicalName` | `string` | Yes | Pulumi logical resource name. |
+| `protect` | `boolean` | Yes | Pulumi deletion protection flag. |
+| `ignoreChanges` | `string[]` | Yes | Pulumi `ignoreChanges` paths. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[ResolvedOciAdbInfraJson](#api-ResolvedOciAdbInfraJson) for the enclosing resolved stack configuration.
+
+### Public members
+
+#### `imageId`
+
+Reviewed OCI image OCID.
+
+
+#### `shape`
+
+Resolved OCI instance shape.
+
+
+#### `shapeConfig`
+
+Optional shape resource allocation.
+
+
+#### `bootVolumeSizeInGbs`
+
+Boot volume size in GiB as an OCI string.
+
+
+#### `assignPublicIp`
+
+Whether a public IP is assigned to the VNIC.
+
+
+#### `logicalName`
+
+Pulumi logical resource name.
+
+
+#### `protect`
+
+Pulumi deletion protection flag.
+
+
+#### `ignoreChanges`
+
+Pulumi `ignoreChanges` paths.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
 <a id="api-ResolvedDeployment"></a>
 
@@ -8657,6 +11090,295 @@ Resolved unique worker service name.
 
 See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
+<a id="api-ResolvedOciAdbInfraJson"></a>
+
+## [INTERFACE] `ResolvedOciAdbInfraJson`
+
+Fully resolved, validated non-secret OCI stack plan derived from [OciAdbInfraJson](#api-OciAdbInfraJson).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface ResolvedOciAdbInfraJson {
+    appName: string;
+    compartmentId: string;
+    availabilityDomain: string;
+    sshCidr: string;
+    objectStorageNamespace?: string;
+    network: {
+        logicalName: string;
+        vcnCidr: string;
+        publicSubnetCidr: string;
+        privateSubnetCidr: string;
+        protect: boolean;
+    };
+    compute: {
+        edge?: ResolvedComputeNode;
+        worker?: ResolvedComputeNode;
+        ai?: ResolvedComputeNode;
+    };
+    database?: {
+        name: string;
+        version: string;
+        logicalName: string;
+        protect: boolean;
+        ignoreChanges: string[];
+    };
+    bastion?: {
+        logicalName: string;
+        clientCidrBlockAllowLists: string[];
+        maxSessionTtlInSeconds: number;
+        protect: boolean;
+    };
+    loadBalancer?: {
+        logicalName: string;
+        protect: boolean;
+        ports: number[];
+    };
+    vault?: {
+        logicalName: string;
+        keyLogicalName: string;
+        protect: boolean;
+    };
+    storage?: {
+        bucketName: string;
+        logicalName: string;
+        protect: boolean;
+    };
+    skipped: string[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `appName` | `string` | Yes | Lowercase resource prefix. |
+| `compartmentId` | `string` | Yes | OCI compartment OCID. |
+| `availabilityDomain` | `string` | Yes | Reviewed OCI availability domain. |
+| `sshCidr` | `string` | Yes | Restricted IPv4 SSH CIDR. |
+| `objectStorageNamespace` | `string` | No | Optional OCI Object Storage namespace. |
+| `network` | `{     logicalName: string;     vcnCidr: string;     publicSubnetCidr: string;     privateSubnetCidr: string;     protect: boolean; }` | Yes | Resolved two-subnet VCN settings. |
+| `compute` | `{     edge?: ResolvedComputeNode;     worker?: ResolvedComputeNode;     ai?: ResolvedComputeNode; }` | Yes | Resolved Compute node settings by role. |
+| `database` | `{     name: string;     version: string;     logicalName: string;     protect: boolean;     ignoreChanges: string[]; }` | No | Resolved Autonomous Database settings if enabled. |
+| `bastion` | `{     logicalName: string;     clientCidrBlockAllowLists: string[];     maxSessionTtlInSeconds: number;     protect: boolean; }` | No | Resolved Bastion settings if enabled. |
+| `loadBalancer` | `{     logicalName: string;     protect: boolean;     ports: number[]; }` | No | Resolved Network Load Balancer settings if enabled. |
+| `vault` | `{     logicalName: string;     keyLogicalName: string;     protect: boolean; }` | No | Resolved KMS Vault settings if enabled. |
+| `storage` | `{     bucketName: string;     logicalName: string;     protect: boolean; }` | No | Resolved Object Storage bucket settings if enabled. |
+| `skipped` | `string[]` | Yes | Optional components explicitly skipped because they were omitted or disabled in `infra.json`. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[resolveOciAdbInfraJson](#api-resolveOciAdbInfraJson) for the canonical resolution function.
+
+### Public members
+
+#### `appName`
+
+Lowercase resource prefix.
+
+
+#### `compartmentId`
+
+OCI compartment OCID.
+
+
+#### `availabilityDomain`
+
+Reviewed OCI availability domain.
+
+
+#### `sshCidr`
+
+Restricted IPv4 SSH CIDR.
+
+
+#### `objectStorageNamespace`
+
+Optional OCI Object Storage namespace.
+
+
+#### `network`
+
+Resolved two-subnet VCN settings.
+
+
+#### `network.logicalName`
+
+VCN resource prefix.
+
+
+#### `network.vcnCidr`
+
+VCN CIDR block.
+
+
+#### `network.publicSubnetCidr`
+
+Public subnet CIDR block.
+
+
+#### `network.privateSubnetCidr`
+
+Private subnet CIDR block.
+
+
+#### `network.protect`
+
+Pulumi deletion protection flag.
+
+
+#### `compute`
+
+Resolved Compute node settings by role.
+
+
+#### `compute.edge`
+
+Resolved edge node if enabled.
+
+
+#### `compute.worker`
+
+Resolved worker node if enabled.
+
+
+#### `compute.ai`
+
+Resolved AI node if enabled.
+
+
+#### `database`
+
+Resolved Autonomous Database settings if enabled.
+
+
+#### `database.name`
+
+Database name.
+
+
+#### `database.version`
+
+Oracle database version.
+
+
+#### `database.logicalName`
+
+Pulumi logical resource name.
+
+
+#### `database.protect`
+
+Pulumi deletion protection flag.
+
+
+#### `database.ignoreChanges`
+
+Pulumi `ignoreChanges` paths.
+
+
+#### `bastion`
+
+Resolved Bastion settings if enabled.
+
+
+#### `bastion.logicalName`
+
+Pulumi logical resource name.
+
+
+#### `bastion.clientCidrBlockAllowLists`
+
+Allowed client CIDR blocks.
+
+
+#### `bastion.maxSessionTtlInSeconds`
+
+Maximum session TTL in seconds.
+
+
+#### `bastion.protect`
+
+Pulumi deletion protection flag.
+
+
+#### `loadBalancer`
+
+Resolved Network Load Balancer settings if enabled.
+
+
+#### `loadBalancer.logicalName`
+
+Pulumi logical resource name.
+
+
+#### `loadBalancer.protect`
+
+Pulumi deletion protection flag.
+
+
+#### `loadBalancer.ports`
+
+Target TCP listener ports.
+
+
+#### `vault`
+
+Resolved KMS Vault settings if enabled.
+
+
+#### `vault.logicalName`
+
+Vault Pulumi logical resource name.
+
+
+#### `vault.keyLogicalName`
+
+KMS Master Key Pulumi logical resource name.
+
+
+#### `vault.protect`
+
+Pulumi deletion protection flag.
+
+
+#### `storage`
+
+Resolved Object Storage bucket settings if enabled.
+
+
+#### `storage.bucketName`
+
+Bucket name.
+
+
+#### `storage.logicalName`
+
+Pulumi logical resource name.
+
+
+#### `storage.protect`
+
+Pulumi deletion protection flag.
+
+
+#### `skipped`
+
+Optional components explicitly skipped because they were omitted or disabled in `infra.json`.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-resolveKamal"></a>
 
 ## [FUNCTION] `resolveKamal`
@@ -8766,6 +11488,47 @@ Optional validated default/additional database targets and explicit tenant place
 ```typescript
 import { resolveManifest } from '@alneas/eaos-cli/platform/render'
 export function parseHost(input: unknown) { return resolveManifest(input) }
+```
+
+<a id="api-resolveOciAdbInfraJson"></a>
+
+## [FUNCTION] `resolveOciAdbInfraJson`
+
+Validate declarative `infra.json` input, reject any embedded secrets, apply defaults, and record skipped components.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+declare function resolveOciAdbInfraJson(raw: OciAdbInfraJson): ResolvedOciAdbInfraJson;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `raw` | `OciAdbInfraJson` | Yes | Declarative non-secret `infra.json` object. |
+
+### Returns
+
+`ResolvedOciAdbInfraJson`
+
+Fully resolved non-secret configuration with explicit `skipped` list.
+
+### Remarks
+
+Pure and offline; performs no Pulumi resource registration or network calls.
+
+### Errors and rejections
+
+Rejects secret keys in JSON, invalid `appName`, invalid/open `sshCidr`, or missing required identifiers for enabled sections.
+
+### Example
+
+```typescript
+import { resolveOciAdbInfraJson } from '@alneas/eaos-cli/presets/oci-adb'
+const resolved = resolveOciAdbInfraJson({ appName: 'example', compartmentId: 'example-compartment-id', availabilityDomain: 'AD-1', sshCidr: '203.0.113.10/32', compute: { edge: { imageId: 'example-image-id' } } })
 ```
 
 <a id="api-resolveProjectManifest"></a>
@@ -9853,6 +12616,188 @@ import { syncAgentsMd } from '@alneas/eaos-cli/plugin-tools'
 export async function checkAgents(root: string) { await syncAgentsMd(root, { plugin: 'notes', check: true }) }
 ```
 
+<a id="api-syncInfraJsonFromState"></a>
+
+## [FUNCTION] `syncInfraJsonFromState`
+
+Reflect direct OCI Console/CLI changes from Pulumi state into `infra.json` without touching secrets.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+declare function syncInfraJsonFromState(cwd: string, options?: SyncInfraJsonOptions): Promise<SyncInfraJsonResult>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cwd` | `string` | Yes | Base project directory for resolving relative paths. |
+| `options` | `SyncInfraJsonOptions` | No | Source state/Pulumi options plus `refresh` and `apply` controls (dry-run by default). |
+
+### Returns
+
+`Promise<SyncInfraJsonResult>`
+
+The detected non-secret changes and whether `infra.json` was updated.
+
+### Remarks
+
+Read-only by default (`apply=false`, `refresh=false`). Never reads or writes secrets (`adminPassword`, `metadata`, `ssh_authorized_keys`, `secretContent`).
+
+### Errors and rejections
+
+Missing/invalid `infra.json`, failed `pulumi` invocation, or invalid exported state JSON throws.
+
+### Example
+
+```typescript
+import { syncInfraJsonFromState } from '@alneas/eaos-cli/presets/oci-adb'
+const summary = await syncInfraJsonFromState(process.cwd(), { statePath: 'state-export.json' })
+```
+
+<a id="api-SyncInfraJsonOptions"></a>
+
+## [INTERFACE] `SyncInfraJsonOptions`
+
+Options for synchronizing non-secret OCI drift from Pulumi state into `infra.json`.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface SyncInfraJsonOptions {
+    infraPath?: string;
+    statePath?: string;
+    pulumiDir?: string;
+    stack?: string;
+    refresh?: boolean;
+    apply?: boolean;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `infraPath` | `string` | No | Path to `infra.json` relative to `cwd` or absolute; defaults to `infra/pulumi/infra.json`. |
+| `statePath` | `string` | No | Optional path to an exported Pulumi state JSON file (`pulumi stack export`) for offline diffing. |
+| `pulumiDir` | `string` | No | Pulumi working directory used when invoking `pulumi`; defaults to `infra/pulumi`. |
+| `stack` | `string` | No | Explicit Pulumi stack name passed via `--stack`. |
+| `refresh` | `boolean` | No | Run `pulumi refresh --yes` before exporting state; defaults to `false`. |
+| `apply` | `boolean` | No | Write updated non-secret fields to `infra.json` when diffs are found; defaults to `false` (dry-run). |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[syncInfraJsonFromState](#api-syncInfraJsonFromState) for usage and safety guarantees.
+
+### Public members
+
+#### `infraPath`
+
+Path to `infra.json` relative to `cwd` or absolute; defaults to `infra/pulumi/infra.json`.
+
+
+#### `statePath`
+
+Optional path to an exported Pulumi state JSON file (`pulumi stack export`) for offline diffing.
+
+
+#### `pulumiDir`
+
+Pulumi working directory used when invoking `pulumi`; defaults to `infra/pulumi`.
+
+
+#### `stack`
+
+Explicit Pulumi stack name passed via `--stack`.
+
+
+#### `refresh`
+
+Run `pulumi refresh --yes` before exporting state; defaults to `false`.
+
+
+#### `apply`
+
+Write updated non-secret fields to `infra.json` when diffs are found; defaults to `false` (dry-run).
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-SyncInfraJsonResult"></a>
+
+## [INTERFACE] `SyncInfraJsonResult`
+
+Summary returned by [syncInfraJsonFromState](#api-syncInfraJsonFromState).
+
+Imports: `@alneas/eaos-cli/presets/oci-adb`.
+
+### Signature
+
+```typescript
+interface SyncInfraJsonResult {
+    infraPath: string;
+    applied: boolean;
+    changeCount: number;
+    changes: InfraJsonSyncChange[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `infraPath` | `string` | Yes | Resolved filesystem path of the target `infra.json`. |
+| `applied` | `boolean` | Yes | True only when `apply` was requested and `infra.json` was written with updates. |
+| `changeCount` | `number` | Yes | Number of non-secret field updates detected. |
+| `changes` | `InfraJsonSyncChange[]` | Yes | Detailed list of non-secret field differences. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[syncInfraJsonFromState](#api-syncInfraJsonFromState) for execution details.
+
+### Public members
+
+#### `infraPath`
+
+Resolved filesystem path of the target `infra.json`.
+
+
+#### `applied`
+
+True only when `apply` was requested and `infra.json` was written with updates.
+
+
+#### `changeCount`
+
+Number of non-secret field updates detected.
+
+
+#### `changes`
+
+Detailed list of non-secret field differences.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-syncRoutes"></a>
 
 ## [FUNCTION] `syncRoutes`
@@ -10264,6 +13209,49 @@ import { writeDraft } from '@alneas/eaos-cli/plugin-tools'
 export function checkDraft(file: string, content: string) { writeDraft(file, content, { check: true }) }
 ```
 
+<a id="api-writeFormattedSql"></a>
+
+## [FUNCTION] `writeFormattedSql`
+
+Write generated Formatted SQL text to a relative or absolute output path, creating parent directories as needed.
+
+Imports: `@alneas/eaos-cli/baseline`.
+
+### Signature
+
+```typescript
+declare function writeFormattedSql(cwd: string, outPath: string, content: string): Promise<string>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cwd` | `string` | Yes | Working directory used for resolving `outPath`. |
+| `outPath` | `string` | Yes | Relative or absolute output file path. |
+| `content` | `string` | Yes | Formatted SQL text to write. |
+
+### Returns
+
+`Promise<string>`
+
+Resolved filesystem path written.
+
+### Remarks
+
+Writes only the requested Formatted SQL file; never modifies existing applied releases automatically unless explicitly targeted.
+
+### Errors and rejections
+
+Filesystem errors propagate.
+
+### Example
+
+```typescript
+import { writeFormattedSql } from '@alneas/eaos-cli/baseline'
+await writeFormattedSql(process.cwd(), 'db/releases/002_notes/changelog.sql', '--liquibase formatted sql\n')
+```
+
 <a id="api-writeInventory"></a>
 
 ## [FUNCTION] `writeInventory`
@@ -10306,6 +13294,167 @@ Rejects nonfiles, malformed plugin metadata, inventories over 1 MiB and filesyst
 import { writeInventory } from '@alneas/eaos-cli/platform/deployment-assets'
 export function writeStagedInventory(root: string, inventory: Parameters<typeof writeInventory>[1], paths: string[]) { return writeInventory(root, inventory, paths) }
 ```
+
+<a id="api-writeOperationsKamalConfigs"></a>
+
+## [FUNCTION] `writeOperationsKamalConfigs`
+
+Generate or verify generated Kamal YAML/JSON files from `platform.operations.json`.
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+declare function writeOperationsKamalConfigs(cwd: string, options?: WriteOperationsKamalOptions): Promise<WriteOperationsKamalResult>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cwd` | `string` | Yes | Host project root directory. |
+| `options` | `WriteOperationsKamalOptions` | No | Source JSON path, role filter, output directory, and `--check` verification mode. |
+
+### Returns
+
+`Promise<WriteOperationsKamalResult>`
+
+Written or verified file paths and selected roles.
+
+### Remarks
+
+Defaults are supplied by the framework; in `check` mode no files are created or repaired.
+
+### Errors and rejections
+
+Missing config, invalid settings, or stale/missing outputs in `check` mode fail without modifying disk.
+
+### Example
+
+```typescript
+import { writeOperationsKamalConfigs } from '@alneas/eaos-cli/platform/kamal'
+const res = await writeOperationsKamalConfigs(process.cwd(), { role: 'all' })
+```
+
+<a id="api-WriteOperationsKamalOptions"></a>
+
+## [INTERFACE] `WriteOperationsKamalOptions`
+
+Options for [writeOperationsKamalConfigs](#api-writeOperationsKamalConfigs).
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface WriteOperationsKamalOptions extends RenderOperationsKamalOptions {
+    configPath?: string;
+    role?: 'backend' | 'frontend' | 'all';
+    outDir?: string;
+    check?: boolean;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `configPath` | `string` | No | Path to `platform.operations.json`; defaults to `platform.operations.json`. |
+| `role` | `'backend' \| 'frontend' \| 'all'` | No | Role selection (`backend`, `frontend`, or `all`); defaults to `all`. |
+| `outDir` | `string` | No | Output directory for generated Kamal files; defaults to `.eaos/deployments`. |
+| `check` | `boolean` | No | Read-only freshness check; throws if any generated file is missing or stale without modifying disk. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[writeOperationsKamalConfigs](#api-writeOperationsKamalConfigs) for usage details.
+
+### Public members
+
+#### `configPath`
+
+Path to `platform.operations.json`; defaults to `platform.operations.json`.
+
+
+#### `role`
+
+Role selection (`backend`, `frontend`, or `all`); defaults to `all`.
+
+
+#### `outDir`
+
+Output directory for generated Kamal files; defaults to `.eaos/deployments`.
+
+
+#### `check`
+
+Read-only freshness check; throws if any generated file is missing or stale without modifying disk.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-WriteOperationsKamalResult"></a>
+
+## [INTERFACE] `WriteOperationsKamalResult`
+
+Summary returned by [writeOperationsKamalConfigs](#api-writeOperationsKamalConfigs).
+
+Imports: `@alneas/eaos-cli/platform/kamal`.
+
+### Signature
+
+```typescript
+interface WriteOperationsKamalResult {
+    files: string[];
+    roles: ('backend' | 'frontend')[];
+    checked: boolean;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `files` | `string[]` | Yes | Absolute paths of generated (or verified in check mode) Kamal config files. |
+| `roles` | `('backend' \| 'frontend')[]` | Yes | Roles included in the operation (`backend`, `frontend`). |
+| `checked` | `boolean` | Yes | True when run in read-only `--check` verification mode. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[writeOperationsKamalConfigs](#api-writeOperationsKamalConfigs) for behavior details.
+
+### Public members
+
+#### `files`
+
+Absolute paths of generated (or verified in check mode) Kamal config files.
+
+
+#### `roles`
+
+Roles included in the operation (`backend`, `frontend`).
+
+
+#### `checked`
+
+True when run in read-only `--check` verification mode.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
 <a id="api-writeSqliteBaseline"></a>
 

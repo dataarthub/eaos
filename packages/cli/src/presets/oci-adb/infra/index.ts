@@ -293,6 +293,22 @@ export interface OciComputeArgs {
    */
   instance?: Partial<oci.core.InstanceArgs>
 }
+
+/**
+ * Default OCI shapes for small AMD and ARM application hosts. The host supplies its own resource name, image and subnet.
+ * @see {@link createOciCompute} for the canonical usage example and compute factory.
+ */
+export const ociComputeProfiles = {
+  amdMicro: {
+    shape: 'VM.Standard.E2.1.Micro',
+    shapeConfig: { memoryInGbs: 1, ocpus: 1, vcpus: 2 },
+  },
+  arm: {
+    shape: 'VM.Standard.A1.Flex',
+    shapeConfig: { memoryInGbs: 12, ocpus: 2 },
+  },
+} as const satisfies Record<'amdMicro' | 'arm', Pick<OciComputeArgs, 'shape' | 'shapeConfig'>>
+
 /**
  * Declare an OCI instance using an explicit image and host-controlled customization.
  * @param name - Exact Pulumi logical resource name.
@@ -345,7 +361,7 @@ runcmd:
     || instanceMetadata !== undefined
   return new oci.core.Instance(name, {
     compartmentId: args.compartmentId, availabilityDomain: args.availabilityDomain,
-    shape: args.shape ?? 'VM.Standard.E2.1.Micro', shapeConfig: args.shapeConfig,
+    shape: args.shape ?? ociComputeProfiles.amdMicro.shape, shapeConfig: args.shapeConfig,
     createVnicDetails: { subnetId: args.subnetId, assignPublicIp: 'false' },
     sourceDetails,
     instanceOptions: { areLegacyImdsEndpointsDisabled: true },
