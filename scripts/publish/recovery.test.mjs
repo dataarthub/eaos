@@ -24,6 +24,27 @@ test('recovery rejects changed Release/tag/source, original retries, artifacts, 
  ]){const f=recoveryFixture();mutate(f);assert.throws(()=>validateRecoveryFacts(f));}
 });
 
+test('a catalogued lightweight tag binds directly to its original commit and exact Source archive',async()=>{
+ const {assertRecoveryBundle}=await import('./recovery.mjs');
+ const c={...candidate,tagType:'commit',tagObject:candidate.commit,sourceCandidate:{runId:789,sha256:'f'.repeat(64)}};
+ const f=recoveryFixture();
+ Object.assign(f,{candidate:c,catalogAtProducer:{fixture:c},ref:{object:{type:'commit',sha:c.commit}},tag:undefined});
+ const resolved=validateRecoveryFacts(f);
+ assert.equal(resolved.commit,c.commit);
+ for(const mutate of [
+  x=>{x.ref.object.sha='e'.repeat(40)},x=>{x.ref.object.type='tag'},
+  x=>{x.candidate={...c,tagObject:'e'.repeat(40)}},x=>{x.candidate={...c,tagType:undefined}},
+  x=>{x.candidate={...c,sourceCandidate:undefined}},
+  x=>{x.candidate={...c,sourceCandidate:{...c.sourceCandidate,sha256:'invalid'}}},
+ ]){const x=structuredClone(f);mutate(x);assert.throws(()=>validateRecoveryFacts(x));}
+ const manifest={commit:c.commit,release:{id:c.releaseId,tag:c.tag},targets:['@alneas/eaos-core'],
+  artifacts:[{name:'@alneas/eaos-core',version:'0.2.0',sha256:c.sourceCandidate.sha256}],
+  staging:{runId:resolved.runId,attempt:1},recovery:{candidate:resolved.id,originalRun:c.originalRun,controlCommit:resolved.controlCommit}};
+ assert.doesNotThrow(()=>assertRecoveryBundle(manifest,resolved));
+ manifest.artifacts[0].sha256='e'.repeat(64);
+ assert.throws(()=>assertRecoveryBundle(manifest,resolved),/catalogued Source archive/);
+});
+
 test('recovery bundles bind original source/Release and separate producer control commit',async()=>{
  const {assertRecoveryBundle,assertRecoveryContext}=await import('./recovery.mjs');
  const id=Object.keys((await import('./recovery.mjs')).recoveryCatalog)[0];
@@ -36,12 +57,12 @@ test('recovery bundles bind original source/Release and separate producer contro
  for(const change of [{GITHUB_EVENT_NAME:'release'},{GITHUB_REF:'refs/heads/feature'},{GITHUB_RUN_ATTEMPT:'2'},{STAGED_RUN:'recover:missing'}])assert.throws(()=>assertRecoveryContext({...env,...change}));
 });
 
-test('completion authenticates the successful recovery producer but retains original source identity',async()=>{
+for(const id of ['core-020-source-evidence','cli-040-source-archive'])test(`completion authenticates the recovery producer and retains the original source for ${id}`,async()=>{
  const {resolveStagingRun}=await import('./evidence.mjs');const {recoveryCatalog}=await import('./recovery.mjs');
- const id=Object.keys(recoveryCatalog)[0],c=recoveryCatalog[id],f=recoveryFixture();
+ const c=recoveryCatalog[id],f=recoveryFixture();
  Object.assign(f,{candidate:c,id,catalogAtProducer:recoveryCatalog});
  Object.assign(f.original,{id:c.originalRun,head_branch:c.tag,head_sha:c.commit});
- Object.assign(f.release,{id:c.releaseId,tag_name:c.tag});f.ref.object.sha=c.tagObject;f.tag.object.sha=c.commit;
+ Object.assign(f.release,{id:c.releaseId,tag_name:c.tag});f.ref.object={type:c.tagType??'tag',sha:c.tagObject};f.tag.object.sha=c.commit;
  Object.assign(f.producer,{status:'completed',conclusion:'success',display_title:recoveryTitle(id)});f.history.workflow_runs[0].display_title=recoveryTitle(id);
  const producerJobs={total_count:2,jobs:[{name:'resolve',status:'completed',conclusion:'success'},{name:'complete',status:'completed',conclusion:'success'}]};
  const artifacts={total_count:1,artifacts:[{id:789,name:'verified-npm-release-456-1',expired:false,expires_at:'2099-01-01T00:00:00Z',digest:'sha256:'+'d'.repeat(64),workflow_run:{id:456,head_sha:f.controlCommit}}]};
@@ -51,7 +72,7 @@ test('completion authenticates the successful recovery producer but retains orig
   if(path.startsWith('/contents/'))return {type:'file',encoding:'base64',content:Buffer.from(JSON.stringify(recoveryCatalog)).toString('base64')};
   if(path.startsWith('/releases/'))return f.release;
   if(path.startsWith('/git/ref/'))return f.ref;
-  if(path.startsWith('/git/tags/'))return f.tag;
+  if(path.startsWith('/git/tags/')){assert.notEqual(c.tagType,'commit');return f.tag;}
   if(path.startsWith('/compare/'))return f.comparison;
   if(path.includes('/'+c.originalRun+'/'))return path.includes('/jobs?')?f.jobs:f.artifacts;
   if(path==='/actions/runs/'+c.originalRun)return f.original;

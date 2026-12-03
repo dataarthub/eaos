@@ -51,5 +51,18 @@
     "commit": "bf23272cf94f91e37d035d659f7c602376cf98a0",
     "originalRun": 40255602186,
     "reason": "The immutable prepared tag retains the invocation-UUID source-proof bug; original verification failed before packing and stage was skipped. Current-main recovery preserves the original package source."
+  },
+  "cli-040-source-archive": {
+    "releaseId": 467177030,
+    "tag": "eaos-cli-v0.4.0",
+    "tagType": "commit",
+    "tagObject": "fc3ab1d8c091f12dea59ce8a0554ce52c8d04abf",
+    "commit": "fc3ab1d8c091f12dea59ce8a0554ce52c8d04abf",
+    "originalRun": 47021202242,
+    "sourceCandidate": {
+      "runId": 47018776095,
+      "sha256": "07f7fc90345a6aafdcf6f03f46d9e17e1b4e984e22e7d3615a98721d59c0b413"
+    },
+    "reason": "Original staging was skipped after runner-image reverification passed its consumers but failed final verification because the local quality receipt was missing. Recover the exact Source archive under the unchanged lightweight tag."
   }
 }
