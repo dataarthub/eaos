@@ -3,7 +3,7 @@
 # Project adapter: .github/workflow-adapter.json; source: scripts/workflow-project/roles.json
 # Run workflow:generate explicitly; workflow:check never repairs output.
 name: "Publish npm packages"
-run-name: "${{ github.event_name == 'workflow_dispatch' && (startsWith(inputs.staged_run, 'recover:') && format('Recover npm pre-stage candidate {0}', inputs.staged_run) || format('Complete npm staging run {0}', inputs.staged_run)) || format('Stage npm Release {0}', github.event.release.tag_name) }}"
+run-name: "${{ github.event_name == 'workflow_dispatch' && (startsWith(inputs.staged_run, 'recover:') && format('Recover npm pre-stage candidate {0}', inputs.staged_run) || startsWith(inputs.staged_run, 'retry-no-pending:') && format('Retry npm staging {0}', inputs.staged_run) || format('Complete npm staging run {0}', inputs.staged_run)) || format('Stage npm Release {0}', github.event.release.tag_name) }}"
 on:
   release:
     types:
@@ -162,7 +162,7 @@ jobs:
           package-manager-cache: false
         name: "Shared: actions/setup-node@v6"
       -
-        name: "Project: Resolve original successful staging attempt and immutable artifact"
+        name: "Project: Resolve staging evidence and immutable artifact"
         id: "original"
         env:
           GITHUB_TOKEN: "${{ github.token }}"
@@ -287,13 +287,15 @@ jobs:
           PUBLIC_SOURCE_IMAGE_POLICY: "authenticate"
         run: "node scripts/workflow-supply/public/quality.mjs require-source"
       -
-        name: "Project: Stage catalogued recovery or complete approved original bytes"
+        name: "Project: Stage verified recovery or complete approved original bytes"
         env:
           GITHUB_TOKEN: "${{ github.token }}"
           STAGED_RUN: "${{ inputs.staged_run }}"
         run: |
           if [[ "$STAGED_RUN" == recover:* ]]; then
             node scripts/publish/run.mjs recover-stage
+          elif [[ "$STAGED_RUN" == retry-no-pending:* ]]; then
+            node scripts/publish/run.mjs retry-stage
           else
             node scripts/publish/run.mjs complete
           fi

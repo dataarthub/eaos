@@ -58,16 +58,20 @@ test('recovery bundles bind original source/Release and separate producer contro
 });
 
 for(const id of ['core-020-source-evidence','cli-040-source-archive'])test(`completion authenticates the recovery producer and retains the original source for ${id}`,async()=>{
- const {resolveStagingRun}=await import('./evidence.mjs');const {recoveryCatalog}=await import('./recovery.mjs');
+ const {resolveStagingRun,resolveDispatch}=await import('./evidence.mjs');const {recoveryCatalog}=await import('./recovery.mjs');
  const c=recoveryCatalog[id],f=recoveryFixture();
  Object.assign(f,{candidate:c,id,catalogAtProducer:recoveryCatalog});
  Object.assign(f.original,{id:c.originalRun,head_branch:c.tag,head_sha:c.commit});
  Object.assign(f.release,{id:c.releaseId,tag_name:c.tag});f.ref.object={type:c.tagType??'tag',sha:c.tagObject};f.tag.object.sha=c.commit;
- Object.assign(f.producer,{status:'completed',conclusion:'success',display_title:recoveryTitle(id)});f.history.workflow_runs[0].display_title=recoveryTitle(id);
+ Object.assign(f.producer,{status:'completed',conclusion:'success',updated_at:'2026-10-22T00:03:00Z',display_title:recoveryTitle(id)});f.history.workflow_runs[0].display_title=recoveryTitle(id);
  const producerJobs={total_count:2,jobs:[{name:'resolve',status:'completed',conclusion:'success'},{name:'complete',status:'completed',conclusion:'success'}]};
  const artifacts={total_count:1,artifacts:[{id:789,name:'verified-npm-release-456-1',expired:false,expires_at:'2099-01-01T00:00:00Z',digest:'sha256:'+'d'.repeat(64),workflow_run:{id:456,head_sha:f.controlCommit}}]};
+ const retryInput='retry-no-pending:456:'+c.tag;
+ const retryRun={...f.producer,id:999,display_title:'Retry npm staging '+retryInput};
  const request=async path=>{
   if(path==='/actions/workflows/publish.yml')return f.workflow;
+  if(path==='/actions/runs/999')return retryRun;
+  if(path==='/actions/runs/999/attempts/1/jobs?per_page=100')return {total_count:2,jobs:producerJobs.jobs.map(job=>({...job,conclusion:'success'}))};
   if(path.startsWith('/actions/workflows/publish.yml/runs?'))return f.history;
   if(path.startsWith('/contents/'))return {type:'file',encoding:'base64',content:Buffer.from(JSON.stringify(recoveryCatalog)).toString('base64')};
   if(path.startsWith('/releases/'))return f.release;
@@ -83,7 +87,13 @@ for(const id of ['core-020-source-evidence','cli-040-source-archive'])test(`comp
  };
  const proof=await resolveStagingRun(456,{request});
  assert.equal(proof.commit,c.commit);assert.equal(proof.artifactId,789);assert.deepEqual(proof.recovery,{candidate:id,originalRun:c.originalRun,controlCommit:f.controlCommit});
- producerJobs.jobs[1].conclusion='failure';await assert.rejects(resolveStagingRun(456,{request}));producerJobs.jobs[1].conclusion='success';
+ producerJobs.jobs[1].conclusion='failure';f.producer.conclusion='failure';
+ await assert.rejects(resolveStagingRun(456,{request}));
+ const retry=await resolveDispatch(retryInput,{request,assertInspection:async()=>{}});
+ assert.equal(retry.artifactId,789);assert.equal(retry.archiveSha256,c.sourceCandidate?.sha256);
+ assert.deepEqual(await resolveStagingRun(999,{request}),{...retry,retryRunId:999});
+ retryRun.conclusion='failure';await assert.rejects(resolveStagingRun(999,{request}));
+ producerJobs.jobs[1].conclusion='success';f.producer.conclusion='success';
  artifacts.artifacts[0].workflow_run.head_sha=c.commit;await assert.rejects(resolveStagingRun(456,{request}));
 });
 

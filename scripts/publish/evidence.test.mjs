@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveStagingRun,githubRequest } from './evidence.mjs';
+import { resolveStagingRun,githubRequest,resolveDispatch,assertRetryInspection } from './evidence.mjs';
 const sha = 'a'.repeat(40);
 function fixture(change = () => {}) {
   const data = {
@@ -9,9 +9,9 @@ function fixture(change = () => {}) {
     ref: {object:{type:'tag',sha:'d'.repeat(40)}},
     tag: {object:{type:'commit',sha}},
     compare: {status:'ahead'},
-    run: { id: 123, created_at:'2026-10-21T00:00:00Z', workflow_id: 7, run_attempt: 1, path: '.github/workflows/publish.yml', event: 'release', status: 'completed', conclusion: 'success', head_branch: 'eaos-core-v0.2.0', head_sha: sha, head_repository: { full_name: 'dataarthub/eaos' } },
+    run: { id: 123, created_at:'2026-10-21T00:00:00Z', updated_at:'2026-10-21T00:05:00Z', workflow_id: 7, run_attempt: 1, path: '.github/workflows/publish.yml', event: 'release', status: 'completed', conclusion: 'success', head_branch: 'eaos-core-v0.2.0', head_sha: sha, head_repository: { full_name: 'dataarthub/eaos' } },
     jobs: { total_count: 2, jobs: [{ name: 'verify', status: 'completed', conclusion: 'success' }, { name: 'stage', status: 'completed', conclusion: 'success' }] },
-    artifacts: { total_count: 1, artifacts: [{ id: 456, name: 'verified-npm-release-123-1', expired: false, expires_at: '2099-01-01T00:00:00Z', digest: 'sha256:' + 'b'.repeat(64), workflow_run: { id: 123, created_at:'2026-10-21T00:00:00Z', head_sha: sha } }] },
+    artifacts: { total_count: 1, artifacts: [{ id: 456, name: 'verified-npm-release-123-1', expired: false, expires_at: '2099-01-01T00:00:00Z', digest: 'sha256:' + 'b'.repeat(64), workflow_run: { id: 123, created_at:'2026-10-21T00:00:00Z', updated_at:'2026-10-21T00:05:00Z', head_sha: sha } }] },
   };
   change(data);
   return async path => path.startsWith('/releases/tags/') ? data.release : path.startsWith('/git/ref/tags/') ? data.ref : path.startsWith('/git/tags/') ? data.tag : path.startsWith('/compare/') ? data.compare : path.endsWith('/publish.yml') ? data.workflow : path.includes('/jobs?') ? data.jobs : path.includes('/artifacts?') ? data.artifacts : data.run;
@@ -69,4 +69,37 @@ test('read retries do not shorten the existing mutating-request timeout',async()
   await githubRequest('/actions/workflows/publish.yml/dispatches',{method:'POST',body:'{}',timeoutMs:20000});
   assert(budgets[0]>15000&&budgets[0]<=20000,'Preserve the full caller budget for an ambiguous mutation');
  }finally{globalThis.fetch=originalFetch;AbortSignal.timeout=originalTimeout;if(token===undefined)delete process.env.GITHUB_TOKEN;else process.env.GITHUB_TOKEN=token;}
+});
+
+test('retry inspection only admits a failed writer with the exact verified artifact', async () => {
+  const failedWriter = fixture(d => {
+    d.run.conclusion = 'failure';
+    d.jobs.jobs[1].conclusion = 'failure';
+  });
+  const input = 'retry-no-pending:123:eaos-core-v0.2.0';
+  const evidence = await resolveDispatch(input, { request: failedWriter, assertInspection: async () => {} });
+  assert.equal(evidence.runId, 123);
+  assert.equal(evidence.artifactId, 456);
+  for (const value of ['retry:123:eaos-core-v0.2.0', 'retry-no-pending:123:eaos-core-v0.3.0', 'retry-no-pending:123:eaos-core-v0.2.0\n']) {
+    await assert.rejects(resolveDispatch(value, { request: failedWriter, assertInspection: async () => {} }));
+  }
+  await assert.rejects(resolveDispatch(input, { request: fixture(), assertInspection: async () => {} }));
+  await assert.rejects(resolveDispatch(input, { request: failedWriter, assertInspection: async () => { throw Error('stale inspection'); } }), /stale inspection/);
+});
+
+test('a retry dispatch needs a fresh inspection after the previous writer ended', async () => {
+  const title = 'Retry npm staging retry-no-pending:123:eaos-core-v0.2.0';
+  const current = { id: 321, head_sha: sha, event: 'workflow_dispatch', run_attempt: 1, display_title: title, created_at: '2026-10-21T00:12:00Z' };
+  const previous = { id: 320, display_title: title, status: 'completed', conclusion: 'failure', updated_at: '2026-10-21T00:11:00Z' };
+  const env = { GITHUB_RUN_ID: '321', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: sha };
+  const check = (run, prior, time = '2026-10-21T00:14:00Z', context = env) => assertRetryInspection({
+    input: 'retry-no-pending:123:eaos-core-v0.2.0', evidence: { runId: 123, createdAt: '2026-10-21T00:00:00Z', finishedAt: '2026-10-21T00:05:00Z' },
+    env: context, now: Date.parse(time),
+    request: async path => path === '/actions/runs/321' ? run : { total_count: 2, workflow_runs: [run, prior] },
+  });
+  await check(current, previous);
+  await assert.rejects(check(current, { ...previous, updated_at: current.created_at }), /previous retry/);
+  await assert.rejects(check(current, { ...previous, conclusion: 'success' }), /previous retry/);
+  await assert.rejects(check(current, previous, '2026-10-21T00:30:00Z'), /expired/);
+  await assert.rejects(check(current, previous, undefined, { ...env, GITHUB_RUN_ATTEMPT: '2' }), /fresh dispatch/);
 });
