@@ -57,15 +57,21 @@ test('future hosted consumer setup preserves pinned prerequisites through a stub
 });
 
 import {runFreshReleaseChecks} from './source-candidate.mjs';
-test('both fresh fallback paths execute AI draft browser acceptance and stop on its failure',()=>{
- for(const directory of [undefined,'/verified/original-bundle']){
-  const calls=[],run=(bin,args)=>{calls.push([bin,...args]);return '/fresh/exact-bundle\n'};
-  const result=runFreshReleaseChecks('/fixture',{directory,run});
+test('both fresh fallback paths generate quality evidence before testing the exact archive',async()=>{
+ for(const directory of ['/verified/original-bundle',undefined]){
+  const sourceRun=directory?run:undefined;
+  const calls=[],runCommand=(bin,args,options)=>{
+   calls.push([bin,...args]);
+   if(args[1]==='check')assert.equal(options.env.PUBLIC_SOURCE_IMAGE_POLICY,'authenticate');
+   return '/fresh/exact-bundle\n';
+  };
+  const verify=async (bundle,options)=>{assert.equal(options.sourceRun,sourceRun);calls.push(['verify',bundle]);};
+  const result=await runFreshReleaseChecks('/fixture',{directory,sourceRun,run:runCommand,verify});
   assert.equal(result,directory??'/fresh/exact-bundle');
-  assert(calls.some(c=>c.join(' ')==='bun run test:ai-drafts:browser'));
-  assert(calls.some(c=>c.join(' ')==='bun run test:consumer -- '+result));
-  assert.equal(calls.some(c=>c[0]==='node'&&c.includes('prepare')),!directory,'Retained archive fallback must never repack');
-  const failed=[];assert.throws(()=>runFreshReleaseChecks('/fixture',{directory,run:(bin,args)=>{failed.push([bin,...args]);if(args.includes('test:ai-drafts:browser'))throw Error('AI4 failed');return '/fresh/exact-bundle\n'}}),/AI4 failed/);
-  assert(!failed.some(c=>c.includes('test:consumer')||c.includes('release:verify')||c.includes('prepare')),'AI4 failure must stop candidate transfer prerequisites');
+  assert.deepEqual(calls,[['bun','run','check'],['bun','run','test:ai-drafts:browser'],
+   ...(directory?[]:[['node','scripts/release.mjs','prepare','--final']]),
+   ['bun','run','test:consumer','--',result],['verify',result]]);
+  const failed=[];await assert.rejects(runFreshReleaseChecks('/fixture',{directory,sourceRun,verify,run:(bin,args)=>{failed.push([bin,...args]);if(args.includes('test:ai-drafts:browser'))throw Error('AI4 failed');return '/fresh/exact-bundle\n'}}),/AI4 failed/);
+  assert.deepEqual(failed,[['bun','run','check'],['bun','run','test:ai-drafts:browser']]);
  }
 });
