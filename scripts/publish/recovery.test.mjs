@@ -112,3 +112,26 @@ test('only the explicitly audited zero-artifact predecessor may precede a new ca
  assert.equal(validateRecoveryFacts(f).previousProducer.runId,455);
  f.history.workflow_runs.push({id:457,display_title:recoveryTitle('prior')});f.history.total_count=3;assert.throws(()=>validateRecoveryFacts(f));
 });
+
+test('recovery retries only transient read failures and preserves evidence rejection',async()=>{
+ const {readRecoveryEvidence}=await import('./recovery.mjs');
+ let attempts=0;
+ const receipt=await readRecoveryEvidence('Source proof',async()=>{
+  if(++attempts===1)throw new TypeError('fetch failed');
+  return {authenticated:true};
+ });
+ assert.deepEqual(receipt,{authenticated:true});
+ assert.equal(attempts,2);
+ attempts=0;
+ await assert.rejects(readRecoveryEvidence('Source archive',async()=>{
+  attempts++;
+  throw new DOMException('Request timed out','TimeoutError');
+ }),/Source archive transport failed after 3 attempts/);
+ assert.equal(attempts,3);
+ attempts=0;
+ await assert.rejects(readRecoveryEvidence('Source archive',async()=>{
+  attempts++;
+  throw new assert.AssertionError({message:'Source artifact digest mismatch'});
+ }),/Source artifact digest mismatch/);
+ assert.equal(attempts,1);
+});
