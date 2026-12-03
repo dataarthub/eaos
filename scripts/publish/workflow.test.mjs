@@ -35,6 +35,8 @@ test('catalogued pre-stage recovery verifies clean original source without givin
  assert.equal(writer.env.PUBLISH_SOURCE_SHA,'${{ needs.resolve.outputs.commit }}');
  assert.match(JSON.stringify(writer.steps),/run.mjs recover-stage/);
  assert.match(w['run-name'],/Recover npm pre-stage candidate/);
+ assert.match(w['run-name'],/Retry npm staging/);
+ assert.match(JSON.stringify(writer.steps),/retry-no-pending:.*run.mjs retry-stage/);
 
 });
 

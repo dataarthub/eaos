@@ -11,6 +11,7 @@ import {sourceHash} from '../source-state.mjs';
 import {packages} from '../check-public.mjs';
 import {pendingReleaseErrors} from '../release-notes.mjs';
 import {cleanCommit} from '../source-state.mjs';
+import {verifyReleaseCandidate} from '../release.mjs';
 import {handoff} from './bundle.mjs';
 export function candidateAdmission(value,{run,sourceHash}){
  assert(value?.schemaVersion===2&&value.commit===run.head_sha&&value.sourceHash===sourceHash,'Source candidate changed');
@@ -51,13 +52,14 @@ export async function refreshEnvironment(proof,current,run){
 }
 // Source AI browser proof cannot cover a newly selected runner image or a
 // source scope that never produced a candidate. Preserve the owning AI4 gate.
-export function runFreshReleaseChecks(root,{directory,run=execFileSync}={}) {
+export async function runFreshReleaseChecks(root,{directory,sourceRun,run=execFileSync,verify=verifyReleaseCandidate}={}) {
+ assert.equal(Boolean(directory),Boolean(sourceRun),'Retained archives require their authenticated Source run');
  const options={cwd:root,stdio:'inherit'};
- for(const args of directory?[['run','build'],['run','test']]:[['run','check']])run('bun',args,{...options,env:{...process.env,PUBLIC_SOURCE_IMAGE_POLICY:'authenticate'}});
+ run('bun',['run','check'],{...options,env:{...process.env,PUBLIC_SOURCE_IMAGE_POLICY:'authenticate'}});
  run('bun',['run','test:ai-drafts:browser'],options);
  const bundle=directory??run('node',['scripts/release.mjs','prepare','--final'],{cwd:root,encoding:'utf8'}).trim();
  run('bun',['run','test:consumer','--',bundle],options);
- run('bun',['run','release:verify','--',bundle],options);
+ await verify(bundle,{sourceRun});
  return bundle;
 }
 export async function reuseCandidate(root,{verify=(root)=>requireSource(root,{imagePolicy:'authenticate'}),download=downloadCandidate,hash=sourceHash,transfer=handoff}={}){
@@ -67,22 +69,27 @@ export async function reuseCandidate(root,{verify=(root)=>requireSource(root,{im
  const proof=await verify(root);assert(proof?.run&&proof.receipt?.status==='passed','Authoritative source proof required');
  const {candidate,fresh:materialized}=await candidateForRelease(proof,{download,materialize:async()=>{
   prepareConsumerTools(root);
-  const directory=runFreshReleaseChecks(root);
+  const directory=await runFreshReleaseChecks(root);
   return {directory,cleanup:()=>rmSync(directory,{recursive:true,force:true})};
  }});
  try{const value=candidateAdmission(JSON.parse(readFileSync(join(candidate.directory,'bundle.json'),'utf8')),{run:proof.run,sourceHash:await hash(root)});
   const fresh=!materialized&&await refreshEnvironment(proof,executionIdentity(root),async()=>{
    prepareConsumerTools(root);
-   // Source formatting/docs/tooling evidence remains valid. Materialize current
-   // workspace outputs and repeat OS/runtime plus exact archive/browser consumers.
-   runFreshReleaseChecks(root,{directory:candidate.directory});
+   // Guarded quality records refreshed build/runtime checks and their authenticated Source proof.
+   await runFreshReleaseChecks(root,{directory:candidate.directory,sourceRun:proof.run});
   });
-  if(fresh)Object.assign(value,JSON.parse(readFileSync(join(candidate.directory,'bundle.json'),'utf8')));
+  if(fresh) {
+   const refreshed=JSON.parse(readFileSync(join(candidate.directory,'bundle.json'),'utf8'));
+   assert.deepEqual(refreshed.archives,value.archives,'Runner refresh changed the Source archive metadata');
+   assert.equal(refreshed.qualityRunId,value.qualityRunId,'Runner refresh changed the original quality invocation');
+   value.consumerVerified=refreshed.consumerVerified;
+  }
   candidateAdmission(value,{run:proof.run,sourceHash:await hash(root)});
   // Only the manifest gains clean-commit state. Tested tarballs and notes remain identical.
   value.state='commit-bound';writeFileSync(join(candidate.directory,'bundle.json'),JSON.stringify(value)+'\n');
   await transfer(candidate.directory,join(root,'.verification/handoff'),root);
-  console.log(`Reused exact Source archive bundle from run ${proof.run.id}, attempt ${proof.run.run_attempt}; no build or repack.`);
+  if(materialized)console.log('Verified a fresh archive bundle for the authenticated source.');
+  else console.log(`${fresh?'Reverified':'Reused'} exact Source archive bundle from run ${proof.run.id}, attempt ${proof.run.run_attempt}.`);
  }finally{candidate.cleanup()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await reuseCandidate(resolve(import.meta.dirname,'../..'));
