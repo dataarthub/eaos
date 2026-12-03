@@ -11,6 +11,7 @@ test('registered targets stage once with inspection tag; never direct publish',a
  assert.equal(npmWriteArgs('stage',a,'staged','/tmp/bundle','true')[0],'stage')
  assert(npmWriteArgs('stage',a,'staged','/tmp/bundle','true').includes('--provenance=false'))
  assert(npmWriteArgs('stage',a,'staged','/tmp/bundle','false').includes('--provenance'))
+ assert(npmWriteArgs('stage',a,'staged','/tmp/bundle','false').includes('--fetch-retries=0'))
  assert.throws(()=>npmWriteArgs('publish',a,'latest','/tmp/bundle','false'))
 })
 test('missing prerequisite or ambiguous write blocks all further mutations',async()=>{
@@ -19,6 +20,37 @@ test('missing prerequisite or ambiguous write blocks all further mutations',asyn
  assert.equal(writes,0)
  await assert.rejects(executeStage(bundle,{readState:async()=>state(),checkPrerequisite:async()=>{},write:async()=>{writes++;throw Error('ambiguous')}}))
  assert.equal(writes,1)
+})
+test('Actions diagnostics distinguish npm view and stage failures without logging credential data',async()=>{
+ const {npm,formatReleaseFailure}=await import('./engine.mjs')
+ assert.equal(typeof formatReleaseFailure,'function')
+ const secret='npm_fakeCredentialForRegressionOnly'
+ for(const [args,result,expected] of [
+  [['view','@alneas/fixture','--json'],{stdout:JSON.stringify({error:{code:'E404',summary:`Bearer ${secret}`}})},
+   'state: npm-view-failed; command: npm view; code: E404'],
+  [['stage','publish','fixture.tgz'],{stderr:`npm error code E401\nnpm error detail: Bearer ${secret}\n`},
+   'state: npm-operation-ambiguous; command: npm stage publish; code: E401'],
+  [['stage','publish','fixture.tgz'],{stderr:`npm error code ${secret}\n`,stdout:JSON.stringify({error:{code:secret}})},
+   'state: npm-operation-ambiguous; command: npm stage publish; code: UNKNOWN'],
+  [['view','@alneas/fixture'],{code:'ENOENT',stderr:`Bearer ${secret}`},
+   'state: npm-view-failed; command: npm view; code: ENOENT'],
+ ]) {
+  const nativeError=Object.assign(Error(`Bearer ${secret}`),result)
+  const run=(_command,_args,{env,stdio})=>{
+   assert.equal(env.NPM_CONFIG_LOGLEVEL,'error')
+   assert.equal(env.NPM_CONFIG_LOGS_MAX,'0')
+   assert.equal(stdio,'pipe')
+   throw nativeError
+  }
+  assert.throws(()=>npm(args,{run}),error=>{
+   const line=formatReleaseFailure('submit-staging',error)
+   assert.equal(line,`Release step: submit-staging; ${expected}. Stop writes and inspect evidence/public registry before retrying.`)
+   assert(!line.includes(secret))
+   assert(!error.message.includes(secret))
+   assert.equal(error.cause,undefined)
+   return true
+  })
+ }
 })
 test('matching approved bytes repair only missing tags, content conflict/newer tags forbid writes',async()=>{
  const s=state();s.versions[a.version]={dist:{integrity:a.integrity}};s['dist-tags'].beta=a.version
@@ -42,6 +74,8 @@ test('versions compare SemVer correctly and stable 1.x does not change beta',()=
 test('writers require exact owning workflow, OIDC, event and no static credentials',()=>{
  const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'dataarthub/eaos',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_WORKFLOW_REF:'dataarthub/eaos/.github/workflows/publish.yml@refs/heads/main',GITHUB_SHA:'a'.repeat(40),RELEASE_REPOSITORY_PRIVATE:'true',ACTIONS_ID_TOKEN_REQUEST_URL:'https://example.test',ACTIONS_ID_TOKEN_REQUEST_TOKEN:'ephemeral'}
  assert.doesNotThrow(()=>assertWriteEnvironment(env))
+ assert.doesNotThrow(()=>assertWriteEnvironment({...env,GITHUB_RUN_ATTEMPT:'1'},'retry-stage'))
+ assert.throws(()=>assertWriteEnvironment({...env,GITHUB_RUN_ATTEMPT:'2'},'retry-stage'),/fresh npm inspection/)
  for(const x of [{NODE_AUTH_TOKEN:'static'},{NPM_TOKEN:'static'},{GITHUB_REPOSITORY:'fork/eaos'},{GITHUB_REF:'refs/heads/other'},{GITHUB_EVENT_NAME:'push'},{ACTIONS_ID_TOKEN_REQUEST_TOKEN:''}])assert.throws(()=>assertWriteEnvironment({...env,...x}))
 })
 

@@ -12,11 +12,12 @@ import {releaseNotes,verifyReleaseNotes,pendingReleaseErrors} from './release-no
 import {manualFirstPublication} from './release-handoff.mjs'
 import {registryPreflight} from './release-preflight.mjs'
 const root=resolve(import.meta.dirname,'..')
-const command=process.argv[2]??'plan'
-if(!['plan','notes','prepare','verify','preflight'].includes(command))throw Error('Usage: release.mjs plan|notes|prepare [--final]|verify <bundle-directory>|preflight <bundle-directory> [--target <name>]')
-const entries=publicationOrder(await packages())
-for(const pkg of entries)assert.deepEqual(validateManifest(pkg),[],pkg.name)
-async function preparedNotes(requireConsumed=false) {
+async function releasePackages() {
+  const entries=publicationOrder(await packages())
+  for(const pkg of entries)assert.deepEqual(validateManifest(pkg),[],pkg.name)
+  return entries
+}
+async function preparedNotes(entries,requireConsumed=false) {
   const fragments=await Promise.all((await readdir(join(root,'.changeset'))).filter(file=>file.endsWith('.md')&&file!=='README.md').map(async filename=>({filename,text:await readFile(join(root,'.changeset',filename),'utf8')})))
   if(requireConsumed)assert.deepEqual(pendingReleaseErrors(entries,fragments),[],'Review selected pending Changesets before final preparation')
   const notes=new Map()
@@ -27,19 +28,14 @@ async function preparedNotes(requireConsumed=false) {
   return notes
 }
 
-if(command==='plan') {
-  console.log(JSON.stringify({commit:candidateCommit(root),status:'preparation-only',packages:entries.map(p=>({name:p.name,version:p.version,directory:p.directory,requiredTags:requiredTags(p.version)})),publication:'No registry writes. Review Changesets, version entries, prerequisite registry versions and clean-commit binding before publication.'},null,2))
-} else if(command==='notes') {
-  await preparedNotes()
-  console.log('All five current version entries contain meaningful notes. Pending Changesets remain allowed for development; final preparation enforces consumption.')
-} else if(command==='prepare') {
+async function prepare(entries,final) {
   if(existsSync(join(root,'bun.lock')))validateWorkspaceLockfile(await readFile(join(root,'bun.lock'),'utf8'),entries)
   const before=await sourceHash(root)
   const quality=JSON.parse(await readFile(join(root,'.verification/quality.json'),'utf8'))
   assertLatestQuality(quality,JSON.parse(await readFile(join(root,'.verification/quality-latest.json'),'utf8')),before)
   for(const pkg of entries)assert.equal(await sourceHash(join(root,pkg.directory,'dist'),new Set()),quality.outputs[pkg.name],'Built output changed since quality verification')
-  const commit=process.argv.includes('--final')?cleanCommit(root):candidateCommit(root)
-  const notes=await preparedNotes(process.argv.includes('--final'))
+  const commit=final?cleanCommit(root):candidateCommit(root)
+  const notes=await preparedNotes(entries,final)
   const bundle=await mkdtemp(join(root,'.verification/release-'))
   const archives=[]
   for(const pkg of entries) {
@@ -60,22 +56,30 @@ if(command==='plan') {
     archives.push({name:pkg.name,version:pkg.version,archive:packed.filename,sha256:createHash('sha256').update(bytes).digest('hex'),integrity:'sha512-'+createHash('sha512').update(bytes).digest('base64'),requiredTags:requiredTags(pkg.version),files:packed.files.length,notes:{file:noteFile,sha256:noteHash}})
   }
   assert.equal(await sourceHash(root),before,'Source changed while packing')
-  const manifest={schemaVersion:2,state:process.argv.includes('--final')?'commit-bound':'working-tree',commit,sourceHash:before,qualityRunId:quality.runId,node:quality.node,bun:quality.bun,checks:quality.checks,archives,consumerVerified:false}
+  const manifest={schemaVersion:2,state:final?'commit-bound':'working-tree',commit,sourceHash:before,qualityRunId:quality.runId,node:quality.node,bun:quality.bun,checks:quality.checks,archives,consumerVerified:false}
   if(manifest.state==='commit-bound') {
     const text=manualFirstPublication(manifest)
     manifest.handoff={file:'MANUAL-FIRST-PUBLICATION.md',sha256:createHash('sha256').update(text).digest('hex')}
     await writeFile(join(bundle,manifest.handoff.file),text)
   }
   await writeFile(join(bundle,'bundle.json'),JSON.stringify(manifest,null,2)+'\n')
-  console.log(bundle)
-} else {
-  const bundle=resolve(process.argv[3]??'')
+  return bundle
+}
+
+export async function verifyReleaseCandidate(bundle,{sourceRun}={}) {
+  const entries=await releasePackages()
   const manifest=JSON.parse(await readFile(join(bundle,'bundle.json'),'utf8'))
   assert.equal(manifest.schemaVersion,2,'Prepare a fresh notes-bound candidate')
-  const notes=await preparedNotes(manifest.state==='commit-bound')
+  const notes=await preparedNotes(entries,manifest.state==='commit-bound')
   const quality=JSON.parse(await readFile(join(root,'.verification/quality.json'),'utf8'))
   assertLatestQuality(quality,JSON.parse(await readFile(join(root,'.verification/quality-latest.json'),'utf8')),await sourceHash(root))
-  assert.equal(manifest.qualityRunId,quality.runId,'Candidate belongs to a different quality invocation; prepare again')
+  if(sourceRun) {
+    const evidence={run:sourceRun.id,attempt:sourceRun.run_attempt,commit:sourceRun.head_sha}
+    assert.deepEqual(quality.sourceEvidence,evidence,'Fresh quality evidence must match the authenticated Source run')
+    assert(quality.commit===evidence.commit&&manifest.commit===evidence.commit,'Release candidate commit must match the authenticated Source run')
+  } else {
+    assert.equal(manifest.qualityRunId,quality.runId,'Candidate belongs to a different quality invocation; prepare again')
+  }
   assertLatestConsumer(manifest,JSON.parse(await readFile(join(root,'.verification/consumer-latest.json'),'utf8')))
   assert.equal(manifest.sourceHash,await sourceHash(root),'Source differs from candidate')
   assert.deepEqual(manifest.archives.map(x=>x.name),entries.map(x=>x.name),'Candidate target/order differs')
@@ -91,14 +95,26 @@ if(command==='plan') {
     assert.equal(createHash('sha256').update(bytes).digest('hex'),item.sha256,'Archive changed')
     assert.equal('sha512-'+createHash('sha512').update(bytes).digest('base64'),item.integrity,'Archive integrity changed')
   }
-  verifyCandidateIdentity(manifest,{sourceHash:await sourceHash(root),cleanCommit:manifest.state==='commit-bound'?cleanCommit(root):null})
+  const commit=sourceRun||manifest.state==='commit-bound'?cleanCommit(root):null
+  if(sourceRun)assert.equal(commit,sourceRun.head_sha,'Checkout must match the authenticated Source run')
+  verifyCandidateIdentity(manifest,{sourceHash:await sourceHash(root),cleanCommit:commit})
   if(manifest.state==='commit-bound') {
     assert.equal(manifest.handoff?.file,'MANUAL-FIRST-PUBLICATION.md','Missing manual bootstrap handoff')
     const text=await readFile(join(bundle,manifest.handoff.file),'utf8')
     assert.equal(text,manualFirstPublication(manifest),'Manual bootstrap handoff differs from candidate')
     assert.equal(createHash('sha256').update(text).digest('hex'),manifest.handoff.sha256,'Manual bootstrap handoff hash differs')
   }
-  if(command==='preflight') {
+  return {manifest,entries}
+}
+
+async function main(command='plan') {
+  if(command==='verify'||command==='preflight') {
+    const bundle=resolve(process.argv[3]??'')
+    const {manifest,entries}=await verifyReleaseCandidate(bundle)
+    if(command==='verify') {
+      console.log('Candidate source, notes, archive bytes and consumer evidence match ('+manifest.state+'). This is not publication or registry verification.')
+      return
+    }
     assert.equal(manifest.state,'commit-bound','Registry handoff requires a final commit-bound candidate')
     const targetIndex=process.argv.indexOf('--target'),selectedName=targetIndex<0?undefined:process.argv[targetIndex+1]
     if(targetIndex>=0)assert.ok(selectedName,'--target requires a candidate package name')
@@ -107,5 +123,16 @@ if(command==='plan') {
     await writeFile(join(bundle,'registry-preflight.json'),JSON.stringify(receipt,null,2)+'\n')
     console.log(JSON.stringify(receipt,null,2))
     if(!report.ok)process.exitCode=1
-  } else console.log('Candidate source, notes, archive bytes and consumer evidence match ('+manifest.state+'). This is not publication or registry verification.')
+    return
+  }
+  if(!['plan','notes','prepare'].includes(command))throw Error('Usage: release.mjs plan|notes|prepare [--final]|verify <bundle-directory>|preflight <bundle-directory> [--target <name>]')
+  const entries=await releasePackages()
+  if(command==='plan') {
+    console.log(JSON.stringify({commit:candidateCommit(root),status:'preparation-only',packages:entries.map(p=>({name:p.name,version:p.version,directory:p.directory,requiredTags:requiredTags(p.version)})),publication:'No registry writes. Review Changesets, version entries, prerequisite registry versions and clean-commit binding before publication.'},null,2))
+  } else if(command==='notes') {
+    await preparedNotes(entries)
+    console.log('All five current version entries contain meaningful notes. Pending Changesets remain allowed for development; final preparation enforces consumption.')
+  } else console.log(await prepare(entries,process.argv.includes('--final')))
 }
+
+if(process.argv[1]===import.meta.filename)await main(process.argv[2])

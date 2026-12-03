@@ -33,6 +33,7 @@ async function fixture(t) {
   }
   const cli=(...args)=>run(process.execPath,['scripts/release.mjs',...args])
   const success=(...args)=>ok(process.execPath,['scripts/release.mjs',...args])
+  const verifyFromSource=(bundle,sourceRun)=>run(process.execPath,['--input-type=module','-e',`import {verifyReleaseCandidate} from './scripts/release.mjs'; await verifyReleaseCandidate(process.argv[1],{sourceRun:JSON.parse(process.argv[2])});`,bundle,JSON.stringify(sourceRun)])
   const fails=(pattern,...args)=>{
     const result=cli(...args)
     assert.notEqual(result.status,0,result.stdout)
@@ -57,11 +58,11 @@ async function fixture(t) {
     await writeFile(join(target,'CHANGELOG.md'),'# Changelog\n\n## 0.1.0\n\n- Add the initial public fixture API.\n')
     await writeFile(join(target,'dist/index.js'),'export const fixture = true\n')
   }
-  async function quality() {
+  async function quality(overrides={}) {
     const hash=await sourceHash(root),outputs={}
     for(const [index,directory] of directories.entries())outputs[names[index]]=await sourceHash(join(root,directory,'dist'),new Set())
     // Synthetic receipts are solely fixture setup, never actual quality or consumer evidence.
-    const receipt={runId:'fixture-only-quality',sourceHash:hash,status:'passed',guard:{ok:true},outputs,node:process.version,bun:'fixture-only',checks:['fixture-only']}
+    const receipt={runId:'fixture-only-quality',sourceHash:hash,status:'passed',guard:{ok:true},outputs,node:process.version,bun:'fixture-only',checks:['fixture-only'],...overrides}
     await save(join(root,'.verification/quality.json'),receipt)
     await save(join(root,'.verification/quality-latest.json'),receipt)
   }
@@ -73,7 +74,7 @@ async function fixture(t) {
     await save(join(root,'.verification/consumer-latest.json'),{runId:'fixture-only-consumer',sourceHash:manifest.sourceHash,status:'passed',guard:{ok:true}})
     return manifest
   }
-  return {root,scratch,ok,success,fails,quality,consumer}
+  return {root,scratch,ok,success,fails,quality,consumer,verifyFromSource}
 }
 
 test('release CLI binds real local archives, notes and a portable final handoff',async t=>{
@@ -114,6 +115,26 @@ test('release CLI binds real local archives, notes and a portable final handoff'
     assert.ok(handoff.includes('"$EAOS_RELEASE_BUNDLE"'))
     assert.ok(!handoff.includes(bundle))
     assert.match(f.success('verify',bundle),/consumer evidence match \(commit-bound\)/)
+  })
+  await t.test('reverify the same archive with fresh guarded quality and the original authenticated Source run',async()=>{
+    const sourceRun={id:41,run_attempt:2,head_sha:manifest.commit}
+    const quality={runId:'fixture-only-refreshed-quality',commit:manifest.commit,
+      sourceEvidence:{run:sourceRun.id,attempt:sourceRun.run_attempt,commit:sourceRun.head_sha}}
+    const originalManifest=await readFile(join(bundle,'bundle.json'),'utf8')
+    try {
+      await f.quality(quality)
+      const refreshed=f.verifyFromSource(bundle,sourceRun)
+      assert.equal(refreshed.status,0,refreshed.stderr)
+      f.fails(/different quality invocation/,'verify',bundle)
+      for(const change of [{id:42},{run_attempt:3},{head_sha:'a'.repeat(40)}]) {
+        const mismatch=f.verifyFromSource(bundle,{...sourceRun,...change})
+        assert.notEqual(mismatch.status,0)
+        assert.match(mismatch.stderr,/authenticated Source run/)
+      }
+      await save(join(f.root,'.verification/quality-latest.json'),{...quality,status:'failed'})
+      assert.match(f.verifyFromSource(bundle,sourceRun).stderr,/latest successful guarded quality/)
+      assert.equal(await readFile(join(bundle,'bundle.json'),'utf8'),originalManifest)
+    } finally {await f.quality()}
   })
   await t.test('verification rejects notes, packed changelog and handoff tampering, then permits relocation',async()=>{
     const item=manifest.archives[0],note=join(bundle,item.notes.file),archive=join(bundle,item.archive),handoff=join(bundle,manifest.handoff.file)

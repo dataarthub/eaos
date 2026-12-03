@@ -7,6 +7,13 @@ import { releaseTarget } from './context.mjs';
 import {resolveRecovery,recoveryId} from './recovery.mjs';
 export const repository = 'dataarthub/eaos';
 const workflow = '.github/workflows/publish.yml';
+const retryTitle = 'Retry npm staging ';
+export function retrySelection(value) {
+  if (!value?.startsWith('retry-no-pending:')) return null;
+  const match = /^retry-no-pending:([1-9]\d*):([a-z0-9.-]+)$/.exec(value);
+  assert(match?.[0] === value && Number.isSafeInteger(Number(match[1])), 'Invalid retry selection');
+  return { runId: match[1], tag: releaseTarget(match[2]).tag };
+}
 export async function githubRequest(path, options = {}) {
   assert(process.env.GITHUB_TOKEN, 'GitHub evidence token unavailable');
   const {timeoutMs=30000,...requestOptions}=options;
@@ -31,17 +38,27 @@ export async function githubRequest(path, options = {}) {
   }
 
 }
-export async function resolveStagingRun(value, { request = githubRequest, now = Date.now() } = {}) {
+async function resolveProducer(value, { request, now, failure = false }) {
   assert(/^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value)), 'Invalid staging run ID');
   const runId = Number(value);
   const run = await request(`/actions/runs/${runId}`);
   const owner = await request('/actions/workflows/publish.yml');
   assert.equal(run.id, runId); assert.equal(run.workflow_id, owner.id);
   assert.equal(run.path, workflow);
-  assert.equal(run.status, 'completed'); assert.equal(run.conclusion, 'success', 'Original staging attempt must succeed');
+  assert.equal(run.status, 'completed'); assert.equal(run.conclusion, failure ? 'failure' : 'success', 'Unexpected staging attempt outcome');
   assert.equal(run.head_repository?.full_name, repository);
   let recovery;
   if(run.event==='workflow_dispatch'){
+    if (!failure && run.display_title?.startsWith(retryTitle)) {
+      assert.equal(run.head_branch, 'main'); assert.equal(run.run_attempt, 1);
+      const selection = retrySelection(run.display_title.slice(retryTitle.length));
+      assert(selection && Number(selection.runId) !== runId, 'Invalid retry producer');
+      const jobs = await request(`/actions/runs/${runId}/attempts/1/jobs?per_page=100`);
+      assertJobs(jobs, [['resolve', 'success'], ['complete', 'success']]);
+      const original = await resolveProducer(selection.runId, { request, now, failure: true });
+      assert.equal(original.release.tag, selection.tag, 'Retry producer targeted another release');
+      return { ...original, retryRunId: runId };
+    }
     const prefix='Recover npm pre-stage candidate ';assert(run.display_title?.startsWith(prefix),'Completion dispatch cannot be a staging producer');
     const value=run.display_title.slice(prefix.length);recoveryId(value);
     recovery=await resolveRecovery(value,{request,runId,controlCommit:run.head_sha});
@@ -60,12 +77,9 @@ export async function resolveStagingRun(value, { request = githubRequest, now = 
   assert(Number.isFinite(Date.parse(run.created_at)), 'Missing original run creation time');
   assert.equal(run.run_attempt, 1, 'A rerun cannot replace the original staging attempt');
   const jobs = await request(`/actions/runs/${runId}/attempts/${run.run_attempt}/jobs?per_page=100`);
-  assert(jobs.total_count <= 100, 'Ambiguous job evidence');
-  for (const name of recovery?['resolve','complete']:['verify','stage']) {
-    const selected = jobs.jobs.filter(job => job.name === name);
-    assert.equal(selected.length, 1, 'Missing or duplicate required job');
-    assert.equal(selected[0].status, 'completed'); assert.equal(selected[0].conclusion, 'success', 'Required staging job did not succeed');
-  }
+  const [verifier, writer] = recovery ? ['resolve', 'complete'] : ['verify', 'stage'];
+  assertJobs(jobs, [[verifier, 'success'], [writer, failure ? 'failure' : 'success']]);
+  if (failure) assert(Number.isFinite(Date.parse(run.updated_at)), 'Missing failed producer end time');
   const listed = await request(`/actions/runs/${runId}/artifacts?per_page=100`);
   assert(listed.total_count <= 100, 'Ambiguous artifact evidence');
   const artifacts = listed.artifacts.filter(artifact => artifact.name === `verified-npm-release-${runId}-${run.run_attempt}`);
@@ -75,8 +89,54 @@ export async function resolveStagingRun(value, { request = githubRequest, now = 
   assert(Number.isSafeInteger(artifact.id) && artifact.id > 0);
   assert.equal(artifact.workflow_run?.id, runId); assert.equal(artifact.workflow_run?.head_sha, run.head_sha);
   assert.match(artifact.digest, /^sha256:[a-f0-9]{64}$/);
-  return { release:{id:release.id,tag:target.tag}, repository, runId, createdAt:run.created_at, attempt: run.run_attempt, commit, artifactId: artifact.id, artifactDigest: artifact.digest, expiresAt: artifact.expires_at,...(recovery?{recovery:{candidate:recovery.id,originalRun:recovery.originalRun,controlCommit:recovery.controlCommit}}:{}) };
+  return { release:{id:release.id,tag:target.tag}, repository, runId, createdAt:run.created_at, attempt: run.run_attempt, commit, artifactId: artifact.id, artifactDigest: artifact.digest, expiresAt: artifact.expires_at, ...(failure ? { finishedAt: run.updated_at } : {}), ...(recovery?.sourceCandidate ? { archiveSha256: recovery.sourceCandidate.sha256 } : {}),...(recovery?{recovery:{candidate:recovery.id,originalRun:recovery.originalRun,controlCommit:recovery.controlCommit}}:{}) };
 }
+function assertJobs(list, expected) {
+  assert(list.total_count <= 100 && list.total_count === list.jobs.length, 'Ambiguous job evidence');
+  for (const [name, conclusion] of expected) {
+    const selected = list.jobs.filter(job => job.name === name);
+    assert.equal(selected.length, 1, 'Missing or duplicate required job');
+    assert.equal(selected[0].status, 'completed');
+    assert.equal(selected[0].conclusion, conclusion, 'Unexpected job outcome: ' + name);
+  }
+}
+
+export function resolveStagingRun(value, { request = githubRequest, now = Date.now() } = {}) {
+  return resolveProducer(value, { request, now });
+}
+
+export async function assertRetryInspection({ input, evidence, request, env = process.env, now = Date.now() }) {
+  assert.equal(env.GITHUB_RUN_ATTEMPT, '1', 'Registry inspection requires a fresh dispatch');
+  const runId = Number(env.GITHUB_RUN_ID);
+  assert(Number.isSafeInteger(runId) && runId > 0);
+  const title = retryTitle + input;
+  const run = await request(`/actions/runs/${runId}`);
+  assert.equal(run.id, runId); assert.equal(run.head_sha, env.GITHUB_SHA);
+  assert.equal(run.event, 'workflow_dispatch'); assert.equal(run.run_attempt, 1);
+  assert.equal(run.display_title, title, 'Run does not record the npm inspection');
+  const created = Date.parse(run.created_at);
+  assert(created > Date.parse(evidence.finishedAt) && now >= created && now - created <= 15 * 60_000,
+    'Registry inspection expired or predates the failed writer');
+  const history = await request('/actions/workflows/publish.yml/runs?' + new URLSearchParams({
+    event: 'workflow_dispatch', branch: 'main', per_page: '100', created: '>=' + evidence.createdAt,
+  }));
+  assert(history.total_count <= 100 && history.total_count === history.workflow_runs.length, 'Ambiguous retry history');
+  for (const prior of history.workflow_runs) {
+    if (prior.id === runId || prior.display_title !== title || Date.parse(prior.created_at) > created) continue;
+    assert(prior.status === 'completed' && prior.conclusion !== 'success' && Date.parse(prior.updated_at) < created,
+      'A previous retry already succeeded or requires a new npm inspection');
+  }
+}
+
+export async function resolveDispatch(input, { request = githubRequest, assertInspection = assertRetryInspection } = {}) {
+  const selection = retrySelection(input);
+  if (!selection) return resolveStagingRun(input, { request });
+  const evidence = await resolveProducer(selection.runId, { request, now: Date.now(), failure: true });
+  assert.equal(evidence.release.tag, selection.tag, 'Inspected version does not match the original release');
+  await assertInspection({ input, evidence, request });
+  return evidence;
+}
+
 export function assertCompletionContext(env) {
   assert.equal(env.GITHUB_ACTIONS, 'true'); assert.equal(env.GITHUB_REPOSITORY, repository);
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch'); assert.equal(env.GITHUB_REF, 'refs/heads/main');
@@ -84,10 +144,10 @@ export function assertCompletionContext(env) {
 }
 async function main() {
   assertCompletionContext(process.env);
-  const evidence = await resolveStagingRun(process.env.STAGED_RUN);
+  const evidence = await resolveDispatch(process.env.STAGED_RUN);
   await writeFile('.verification/resolved-release.json', JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
   const { appendFile } = await import('node:fs/promises');
   assert(process.env.GITHUB_OUTPUT);
   await appendFile(process.env.GITHUB_OUTPUT, `run=${evidence.runId}\nartifact=${evidence.artifactId}\ncommit=${evidence.commit}\n`);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(() => { console.error('Original staging evidence unavailable or invalid; no completion writes permitted.'); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(() => { console.error('Original staging evidence or npm inspection unavailable or invalid; no writes permitted.'); process.exitCode = 1; });

@@ -217,8 +217,8 @@ Check current channels before writes and never move a newer channel backwards.
    its stable GitHub Release. The accepted tags are `eaos-core-vX.Y.Z`,
    `eaos-server-vX.Y.Z`, `eaos-react-vX.Y.Z`, `eaos-cli-vX.Y.Z` and
    `eaos-plugins-vX.Y.Z`. The initial aggregate `v0.1.0` is historical and never
-   triggers package staging. Main/tag pushes do not stage; manual dispatch only
-   completes an existing successful staging run.
+   triggers package staging. Manual dispatch resumes completion or uses the
+   recovery procedures below.
 4. `publish.yml` authenticates the mandatory Source quality and exact-archive
    consumer results on Node 24 / Bun 1.4.3, then transfers only the selected archive, source-derived
    notes and sanitized `release.json` as an immutable artifact retained 14 days.
@@ -241,11 +241,35 @@ Check current channels before writes and never move a newer channel backwards.
    Recover only the original successful run and unexpired immutable artifact.
    Changed attempts, moved tags, expired evidence, conflicting bytes or newer
    channels block writes. On an ambiguous upload/dispatch, inspect Actions and npm
-   before retrying; never re-stage or rebuild as a completion shortcut. Release
-   staging and observer reruns are rejected, including Re-run all jobs. Inspect
-   failures against their original attempt before using completion-only recovery. The
-   observer's concurrency is separate from the serialized staging/completion
-   lock, so waiting for approval does not block other package releases.
+   before retrying. Release staging requires a fresh run under the applicable
+   recovery procedure after failure.
+
+### Retry a failed staging submission
+
+1. Find the failed writer in attempt 1. Its verification job must have succeeded
+   and the original immutable artifact must still be available. The writer log
+   distinguishes a failed `npm view` preflight from an ambiguous
+   `npm stage publish` response using the command name and error code.
+2. In npm's **Staged Packages** tab, check the exact package and version as an
+   authenticated maintainer after the last attempt has ended. If an entry is
+   pending, review the existing submission. If the package is already public
+   after an ambiguous submission, verify the public bytes against the original
+   artifact. Keep staging stopped while npm state is uncertain.
+3. To attest there is no pending entry and resume the failed writer, start one
+   new main-branch dispatch immediately after inspection. Substitute the
+   original failed run ID and its exact Release tag.
+
+   ```bash
+   gh workflow run publish.yml --ref main -f staged_run=retry-no-pending:FAILED_RUN_ID:RELEASE_TAG
+   ```
+
+   The OIDC job checks public registry state and uses the original archive.
+   Already public bytes must match the original archive. The retry submits
+   through `npm stage publish` only if the version remains absent from the
+   public registry. The inspection expires 15 minutes after dispatch. After
+   another failure, inspect npm again before creating another dispatch.
+4. After npm 2FA approval, use the successful retry's numeric run ID for
+   completion. Completion reads the original verified archive and source.
 
 ### Recovery before any archive or npm submission
 

@@ -41,10 +41,11 @@ export function planTarget(artifact,state){
 export function assertWriteEnvironment(env,phase='complete'){
  assert.equal(env.GITHUB_ACTIONS,'true','Publication requires GitHub Actions');
  assert.equal(env.GITHUB_REPOSITORY,'dataarthub/eaos','Unexpected publishing repository');
- assert(['stage','recover-stage','complete'].includes(phase),'Invalid release phase');
- assert.equal(env.GITHUB_EVENT_NAME,phase==='stage'?'release':'workflow_dispatch','Release or catalogued pre-stage recovery required');
+ assert(['stage','recover-stage','retry-stage','complete'].includes(phase),'Invalid release phase');
+ assert.equal(env.GITHUB_EVENT_NAME,phase==='stage'?'release':'workflow_dispatch','Owning Release or main dispatch required');
  if(phase==='recover-stage')assertRecoveryContext(env);
- if(phase==='stage'){const target=releaseTarget((env.GITHUB_REF??'').replace(/^refs\/tags\//,''));assert.equal(env.GITHUB_REF,'refs/tags/'+target.tag);assert.equal(env.GITHUB_WORKFLOW_REF,'dataarthub/eaos/.github/workflows/publish.yml@refs/tags/'+target.tag);}else assertCompletionContext(env);
+ if(phase==='retry-stage')assert.equal(env.GITHUB_RUN_ATTEMPT,'1','Staging retries require a fresh npm inspection');
+ if(phase==='stage'){assert.equal(env.GITHUB_RUN_ATTEMPT,'1','Staging retries require a fresh npm inspection');const target=releaseTarget((env.GITHUB_REF??'').replace(/^refs\/tags\//,''));assert.equal(env.GITHUB_REF,'refs/tags/'+target.tag);assert.equal(env.GITHUB_WORKFLOW_REF,'dataarthub/eaos/.github/workflows/publish.yml@refs/tags/'+target.tag);}else assertCompletionContext(env);
  assert(env.GITHUB_WORKFLOW_REF?.startsWith('dataarthub/eaos/.github/workflows/publish.yml@'),'Unexpected publishing workflow');
  assert.match(env.GITHUB_SHA??'',/^[a-f0-9]{40}$/,'Missing Actions commit');
  assert(['true','false'].includes(env.RELEASE_REPOSITORY_PRIVATE),'Missing or invalid repository visibility');
@@ -101,7 +102,7 @@ export async function waitForRequiredChannels(artifact,readState,{now=()=>perfor
 export function npmWriteArgs(action,artifact,tag,directory,repositoryPrivate){
  if(action==='stage'){
   assert(['true','false'].includes(repositoryPrivate),'Missing or invalid repository visibility');
-  return ['stage','publish',join(directory,artifact.archive),'--ignore-scripts',repositoryPrivate==='true'?'--provenance=false':'--provenance','--workspaces=false','--access','public','--tag','staged','--registry='+registry];
+  return ['stage','publish',join(directory,artifact.archive),'--ignore-scripts',repositoryPrivate==='true'?'--provenance=false':'--provenance','--workspaces=false','--access','public','--tag','staged','--fetch-retries=0','--registry='+registry];
  }
  assert.equal(action,'tag','Direct npm publication is forbidden');
  assert(requiredTags(artifact.version).includes(tag),'Unapproved consumer channel');
@@ -122,16 +123,24 @@ export async function waitForApproval(manifest,readState,{now=()=>performance.no
  throw Error('Awaiting npm approval/public propagation');
 }
 export function failureState(error){
+ if(error instanceof NpmCommandError){
+  if(error.command==='npm view')return 'npm-view-failed';
+  if(error.command==='npm --version')return 'npm-version-failed';
+  return 'npm-operation-ambiguous';
+ }
  const message=String(error?.message??'');
  if(message.includes('Awaiting npm approval'))return 'approval-pending';
  if(message.includes('Newer npm channel'))return 'superseded';
  if(/integrity differs|integrity mismatch|archive differs|SHA-256 mismatch|SHA-512 mismatch/i.test(message))return 'content-mismatch';
  if(/expired/i.test(message))return 'evidence-expired';
- if(message.includes('npm operation failed'))return 'npm-operation-ambiguous';
  return 'evidence-or-prerequisite-blocked';
 }
+export function formatReleaseFailure(step,error){
+ const diagnostic=error instanceof NpmCommandError?`; command: ${error.command}; code: ${error.code}`:'';
+ return `Release step: ${step}; state: ${failureState(error)}${diagnostic}. Stop writes and inspect evidence/public registry before retrying.`;
+}
 export async function publicJson(path,timeout=30_000){
- const response=await fetch(registry+'/'+path,{redirect:'error',headers:{accept:'application/json'},signal:AbortSignal.timeout(Math.max(1,Math.floor(Math.min(timeout,30_000))))});
+ const response=await fetch(registry+'/'+path,{redirect:'error',headers:{accept:'application/json','cache-control':'no-cache'},signal:AbortSignal.timeout(Math.max(1,Math.floor(Math.min(timeout,30_000))))});
  assert(response.ok,'Public npm metadata unavailable; absence/access must be investigated before release');
  return response.json();
 }
@@ -140,10 +149,37 @@ export function withNpmConfig(callback,environment=process.env){
  const user=join(directory,'user.npmrc'),global=join(directory,'global.npmrc');
  try{
   writeFileSync(user,'',{mode:0o600});writeFileSync(global,'',{mode:0o600});
-  return callback({...environment,NPM_CONFIG_USERCONFIG:user,NPM_CONFIG_GLOBALCONFIG:global,NPM_CONFIG_LOGLEVEL:'silent',NPM_CONFIG_LOGS_MAX:'0',NODE_AUTH_TOKEN:'',NPM_TOKEN:''});
+  return callback({...environment,NPM_CONFIG_USERCONFIG:user,NPM_CONFIG_GLOBALCONFIG:global,NPM_CONFIG_LOGLEVEL:'error',NPM_CONFIG_LOGS_MAX:'0',NPM_CONFIG_COLOR:'false',NODE_AUTH_TOKEN:'',NPM_TOKEN:''});
  }finally{rmSync(directory,{recursive:true,force:true});}
 }
-export function npm(args){
- try{return withNpmConfig(env=>execFileSync('npm',args,{encoding:'utf8',stdio:'pipe',env}));}
- catch{throw Error('npm operation failed; stop writes and inspect public registry state read-only before retrying (credential output suppressed)');}
+
+const npmCommands=new Set(['--version','view','stage publish','dist-tag add']);
+const recognizedNpmCodes=new Set([
+ 'ENEEDAUTH','EOTP','EOTPINVALID','EUSAGE','EPRIVATE','EUNSCOPED','EPUBLISHCONFLICT',
+ 'EINVALIDTAGNAME','EBADSEMVER','EJSONPARSE','EINTEGRITY','ENOTCACHED',
+ 'EACCES','EPERM','ENOENT','ECONNRESET','ECONNREFUSED','ENETUNREACH','ENOTFOUND',
+ 'EAI_AGAIN','ETIMEDOUT','ERR_SOCKET_TIMEOUT',
+ 'IDENTITY_TOKEN_READ_ERROR','CERTIFICATE_CREATE_ERROR','TLOG_CREATE_ENTRY_ERROR',
+]);
+function npmErrorCode(error){
+ let jsonCode;
+ try{jsonCode=JSON.parse(error?.stdout??'')?.error?.code;}catch{/* Text-only npm errors have no JSON payload. */}
+ const stderrCode=/^npm (?:error|ERR!) code ([A-Z][A-Z0-9_]+)[ \t]*\r?$/m.exec(error?.stderr??'')?.[1];
+ // Keep all subprocess output private, including text that merely resembles an error code.
+ return [jsonCode,stderrCode,error?.code].find(code=>typeof code==='string'&&(/^E[45]\d{2}$/.test(code)||recognizedNpmCodes.has(code)))??'UNKNOWN';
+}
+class NpmCommandError extends Error{
+ constructor(command,code){
+  super(`${command} failed with ${code}`);
+  this.command=command;
+  this.code=code;
+ }
+}
+export function npm(args,{run=execFileSync}={}){
+ try{return withNpmConfig(env=>run('npm',args,{encoding:'utf8',stdio:'pipe',env}));}
+ catch(error){
+  const subcommand=args.slice(0,['stage','dist-tag'].includes(args[0])?2:1).join(' ');
+  const command=npmCommands.has(subcommand)?`npm ${subcommand}`:'npm';
+  throw new NpmCommandError(command,npmErrorCode(error));
+ }
 }
