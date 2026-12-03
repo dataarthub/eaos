@@ -1,7 +1,25 @@
 export { initializePreset, renderOciAdbTemplate } from './template'
+export {
+  resolveOciAdbInfraJson,
+  createOciAdbStackFromConfig,
+  planInfraJsonSyncFromState,
+  syncInfraJsonFromState,
+  type ComputeNodeJson,
+  type OciAdbInfraJson,
+  type ResolvedComputeNode,
+  type ResolvedOciAdbInfraJson,
+  type OciAdbStackSecrets,
+  type OciAdbStackOptions,
+  type PulumiExportResource,
+  type PulumiStackExport,
+  type InfraJsonSyncChange,
+  type PlanInfraJsonSyncResult,
+  type SyncInfraJsonOptions,
+  type SyncInfraJsonResult,
+} from './stack-config'
 import * as pulumi from '@pulumi/pulumi'
 import * as oci from '@pulumi/oci'
-import { createOciPrivateNetwork, createOciCompute, createOciAutonomousDatabase, createOciVault, createOciVaultKey, selectOciAdbConnectionString, lookupOciAllServicesNetwork } from './infra'
+import { createOciPrivateNetwork, createOciCompute, createOciAutonomousDatabase, createOciVault, createOciVaultKey, selectOciAdbConnectionString, lookupOciAllServicesNetwork, ociComputeProfiles } from './infra'
 
 /**
  * Explicit host inputs for declaring the OCI edge/worker, database and storage preset.
@@ -102,7 +120,7 @@ export function createOciAdbPreset(name: string, args: OciAdbPresetArgs, options
     instance: { createVnicDetails: { subnetId: network.publicSubnet.id, assignPublicIp: 'true' } },
   }, options)
   const worker = createOciCompute(`${name}-worker`, { ...common, subnetId: network.privateSubnet.id, imageId: args.workerImageId,
-    shape: args.workerShape ?? 'VM.Standard.A1.Flex', shapeConfig: args.workerShapeConfig ?? { ocpus: 2, memoryInGbs: 12 },
+    shape: args.workerShape ?? ociComputeProfiles.arm.shape, shapeConfig: args.workerShapeConfig ?? ociComputeProfiles.arm.shapeConfig,
   }, options)
   const database = createOciAutonomousDatabase(`${name}-db`, {
     compartmentId: args.compartmentId, dbName: args.dbName, dbVersion: args.dbVersion,

@@ -1,4 +1,6 @@
 // Adapted from dataarthub/appkit MIT maintenance tooling. Copyright ALNEAS.
+import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 export const gitleaksVersion = '8.30.1';
 export const gitleaksChecksums = {
@@ -8,6 +10,19 @@ export const gitleaksChecksums = {
   linux_x64: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb',
 };
 export const localGitleaks = path.resolve(import.meta.dirname, '../.verification/tools/gitleaks/gitleaks');
+
+export function qualityTool(root, name) {
+  if (name === 'gitleaks') {
+    return path.resolve(root, '.verification/tools/gitleaks', process.platform === 'win32' ? 'gitleaks.exe' : 'gitleaks');
+  }
+  if (name === 'biome') {
+    const ext = process.platform === 'win32' ? '.exe' : '';
+    const pkgPath = realpathSync(path.resolve(root, 'node_modules/@biomejs/biome/package.json'));
+    const pkgRequire = createRequire(pkgPath);
+    return pkgRequire.resolve(`@biomejs/cli-${process.platform}-${process.arch}/biome${ext}`);
+  }
+  throw Error(`Unknown quality tool: ${name}`);
+}
 
 
 // Establish source-build flags before containment adds its own NODE_OPTIONS preload.

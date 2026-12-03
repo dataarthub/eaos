@@ -1,5 +1,17 @@
 # @alneas/eaos-cli
 
+## 0.4.0
+
+### Minor Changes
+
+- Add declarative JSON-driven OCI/ADB stack builder (`resolveOciAdbInfraJson`, `createOciAdbStackFromConfig`), minimal 3-file OCI preset boilerplate, and offline/CLI non-secret OCI drift sync (`planInfraJsonSyncFromState`, `syncInfraJsonFromState`, `eaos preset:sync`).
+- Add defaults-first JSON-to-Kamal renderer (`renderOperationsKamalConfig`, `writeOperationsKamalConfigs`), minimal boilerplate generator (`renderOperationsBoilerplate`, `initOperationsKamal`), and CLI subcommands (`eaos kamal:init`, `eaos kamal:render` with `--check`).
+- Add Oracle Liquibase Formatted SQL release generator from DataContracts (`renderOracleLiquibaseSql`, `renderOracleLiquibaseFromContract`), idempotent `MARK_RAN` baseline builder (`renderOracleBaselineSql`), offline table/column/VPD/GRANT drift planner (`planOracleDriftFromSnapshot`), and CLI subcommands (`eaos db:liquibase:generate`, `db:liquibase:baseline`, `db:liquibase:drift`).
+
+### Upgrade
+
+- Backward-compatible minor addition over `0.3.0`; existing `createOciAdbPreset`, `createOciCompute`, `createOciPrivateNetwork`, and `renderKamal` APIs remain unchanged. Install Core `^0.2.1` and Server `^0.3.0` (`^0.3.0` React peer remains optional for headless CLI/infra workflows).
+
 ## 0.3.0
 
 ### Minor Changes
