@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { readFile,writeFile,mkdir,mkdtemp,rm,readdir } from 'node:fs/promises'
 import { join,resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { packages } from './check-public.mjs'
+import { packages,validateWorkspaceLockfile } from './check-public.mjs'
 import { validateManifest,publicationOrder,auditPackedFiles,requiredTags,verifyCandidateIdentity } from './release-contract.mjs'
 import { sourceHash,candidateCommit,cleanCommit } from './source-state.mjs'
 import { assertLatestQuality,assertLatestConsumer } from './verification-state.mjs'
@@ -32,6 +33,7 @@ if(command==='plan') {
   await preparedNotes()
   console.log('All five current version entries contain meaningful notes. Pending Changesets remain allowed for development; final preparation enforces consumption.')
 } else if(command==='prepare') {
+  if(existsSync(join(root,'bun.lock')))validateWorkspaceLockfile(await readFile(join(root,'bun.lock'),'utf8'),entries)
   const before=await sourceHash(root)
   const quality=JSON.parse(await readFile(join(root,'.verification/quality.json'),'utf8'))
   assertLatestQuality(quality,JSON.parse(await readFile(join(root,'.verification/quality-latest.json'),'utf8')),before)
