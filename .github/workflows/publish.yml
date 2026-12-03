@@ -1,302 +1,111 @@
-# Generated: github-docs/public/templates/private-actions/public; reviewed base 80b8f0389810c61d154ae718ec3b97422f6a6d4d (local-reviewed).
-# Bundle SHA-256: c82b4fab59040753cab7fd2dba814ccc8a4403d36876fe5e5193d798e523ad78
-# Project adapter: .github/workflow-adapter.json; source: scripts/workflow-project/roles.json
-# Run workflow:generate explicitly; workflow:check never repairs output.
-name: "Publish npm packages"
-run-name: "${{ github.event_name == 'workflow_dispatch' && (startsWith(inputs.staged_run, 'recover:') && format('Recover npm pre-stage candidate {0}', inputs.staged_run) || format('Complete npm staging run {0}', inputs.staged_run)) || format('Stage npm Release {0}', github.event.release.tag_name) }}"
+# Diagnostic branch only. This file has no release, push, or package submission path.
+name: One-time EAOS CLI npm diagnostics
+run-name: One-time npm view and OIDC check for EAOS CLI 0.4.0
 on:
-  release:
-    types:
-      - "published"
   workflow_dispatch:
     inputs:
       staged_run:
-        description: "Original successful staging run ID after human npm approval"
+        description: Fixed diagnostic selector for this branch
         required: true
-        type: "string"
-permissions:
-  contents: "read"
-env:
-  RELEASE_REPOSITORY_PRIVATE: "${{ github.event.repository.private }}"
-concurrency:
-  group: "eaos-npm-release"
-  cancel-in-progress: false
+        type: string
+permissions: {}
 jobs:
-  verify:
-    if: "github.event_name == 'release' && github.repository == 'dataarthub/eaos' && github.event.release.draft == false && github.event.release.prerelease == false && (github.event_name == 'release' && github.repository == 'dataarthub/eaos' && github.event.release.draft == false && github.event.release.prerelease == false && startsWith(github.event.release.tag_name, 'eaos-'))"
-    runs-on: "ubuntu-latest"
-    timeout-minutes: 45
-    outputs:
-      artifact: "${{ steps.upload.outputs.artifact-id }}"
-    steps:
-      -
-        uses: "actions/checkout@v6"
-        with:
-          ref: "${{ github.sha }}"
-          fetch-depth: 0
-          persist-credentials: false
-        name: "Shared: actions/checkout@v6"
-      -
-        uses: "actions/setup-node@v6"
-        with:
-          node-version: 24
-          package-manager-cache: false
-        name: "Shared: actions/setup-node@v6"
-      -
-        name: "Project: Validate published package Release, source and selected version"
-        id: "select"
-        run: "node scripts/publish/context.mjs"
-      -
-        uses: "oven-sh/setup-bun@v2"
-        with:
-          bun-version: "1.4.3"
-        name: "Shared: oven-sh/setup-bun@v2"
-      -
-        run: "npm install --global npm@11.21.0 --ignore-scripts --registry=https://registry.npmjs.org"
-        name: "Project: Run declared project check"
-      -
-        run: "bun install --frozen-lockfile --ignore-scripts --linker hoisted --registry=https://registry.npmjs.org"
-        name: "Project: Run declared project check"
-      -
-        name: "Project: Require exact-commit authoritative Source quality"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          PUBLIC_SOURCE_IMAGE_POLICY: "authenticate"
-        run: "node scripts/workflow-supply/public/quality.mjs require-source"
-      -
-        run: "bun run secrets:setup"
-        name: "Project: Run declared project check"
-      -
-        run: "bun run secrets:check -- --history"
-        name: "Project: Run declared project check"
-      -
-        name: "Project: Reuse exact Source archives without rebuilding"
-        run: "node scripts/publish/source-candidate.mjs"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-      -
-        uses: "actions/upload-artifact@v7"
-        id: "upload"
-        with:
-          name: "verified-npm-release-${{ github.run_id }}-${{ github.run_attempt }}"
-          path: |
-            .verification/handoff/release.json
-            .verification/handoff/*.tgz
-            .verification/handoff/*.notes.md
-          if-no-files-found: "error"
-          include-hidden-files: true
-          retention-days: 14
-        name: "Shared: actions/upload-artifact@v7"
+  npm-view:
+    name: npm view — CLI dependencies
+    if: github.repository == 'dataarthub/eaos' && github.ref == 'refs/heads/diagnostics/npm-cli-040-once' && github.run_attempt == '1' && inputs.staged_run == 'diagnose-cli-040-once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: "read"
-      actions: "read"
+      contents: read
     env:
-      NODE_OPTIONS: "--max-old-space-size=8192"
-  stage:
-    needs: "verify"
-    runs-on: "ubuntu-latest"
-    timeout-minutes: 10
-    permissions:
-      contents: "read"
-      id-token: "write"
-      actions: "read"
+      NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/eaos-cli-diagnostic-user.npmrc
+      NPM_CONFIG_GLOBALCONFIG: ${{ runner.temp }}/eaos-cli-diagnostic-global.npmrc
+      NPM_CONFIG_LOGS_MAX: '0'
+      NPM_CONFIG_COLOR: 'false'
     steps:
-      -
-        uses: "actions/checkout@v6"
+      - uses: actions/checkout@v6
         with:
-          ref: "${{ github.sha }}"
           fetch-depth: 0
           persist-credentials: false
-        name: "Shared: actions/checkout@v6"
-      -
-        uses: "actions/setup-node@v6"
+      - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: '24'
           package-manager-cache: false
-        name: "Shared: actions/setup-node@v6"
-      -
-        run: "npm install --global npm@11.21.0 --ignore-scripts --registry=https://registry.npmjs.org"
-        name: "Project: Run declared project check"
-      -
-        uses: "actions/download-artifact@v8"
-        with:
-          artifact-ids: "${{ needs.verify.outputs.artifact }}"
-          path: ".verification/handoff"
-          digest-mismatch: "error"
-        name: "Shared: actions/download-artifact@v8"
-      -
-        name: "Project: Revalidate exact original Source quality evidence"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          PUBLIC_SOURCE_IMAGE_POLICY: "authenticate"
-        run: "node scripts/workflow-supply/public/quality.mjs require-source"
-      -
-        name: "Project: Submit exact verified archives for human npm approval"
-        run: "node scripts/publish/run.mjs stage"
-  resolve:
-    if: "github.event_name == 'workflow_dispatch' && github.repository == 'dataarthub/eaos' && github.ref == 'refs/heads/main'"
-    runs-on: "ubuntu-latest"
-    timeout-minutes: 45
+      - name: Prepare npm 11.21.0
+        run: |
+          umask 077
+          touch "$NPM_CONFIG_USERCONFIG" "$NPM_CONFIG_GLOBALCONFIG"
+          npm install --global npm@11.21.0 --ignore-scripts --registry=https://registry.npmjs.org
+          test "$(npm --version)" = 11.21.0
+      - name: Check public npm ranges from the original release commit
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync, spawnSync } from 'node:child_process'
+          const commit = 'fc3ab1d8c091f12dea59ce8a0554ce52c8d04abf'
+          const manifest = JSON.parse(execFileSync('git', ['show', commit + ':packages/cli/package.json'], {encoding:'utf8'}))
+          if (manifest.name !== '@alneas/eaos-cli' || manifest.version !== '0.4.0') throw Error('Unexpected release manifest')
+          const deps = Object.entries({...manifest.dependencies, ...manifest.peerDependencies, ...manifest.optionalDependencies})
+          let passed = 0
+          for (const [name, range] of deps) {
+            const result = spawnSync('npm', ['view', name+'@'+range, 'version', '--json',
+              '--registry=https://registry.npmjs.org', '--fetch-retries=0', '--fetch-timeout=12000'],
+              {encoding:'utf8', stdio:'pipe', timeout:15000})
+            let output
+            try { output = JSON.parse(result.stdout) } catch {}
+            if (result.status === 0 && (Array.isArray(output) ? output : [output]).some(v => typeof v === 'string')) {
+              passed++
+              console.log('npm view ' + name + ': OK')
+            } else {
+              const code = [output?.error?.code, result.error?.code].find(code =>
+                typeof code === 'string' && /^E(?:[45]\d{2}|NEEDAUTH|NOTFOUND|TIMEDOUT|CONNRESET|AI_AGAIN|CONNREFUSED)$/.test(code))
+              console.log('npm view ' + name + ': failed (' + (code ?? 'UNKNOWN') + ')')
+            }
+          }
+          console.log('npm view: ' + passed + '/' + deps.length + ' available')
+          if (passed !== deps.length) process.exitCode = 1
+          NODE
+  oidc-exchange:
+    name: npm OIDC exchange — CLI
+    if: github.repository == 'dataarthub/eaos' && github.ref == 'refs/heads/diagnostics/npm-cli-040-once' && github.run_attempt == '1' && inputs.staged_run == 'diagnose-cli-040-once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
     permissions:
-      contents: "read"
-      actions: "read"
-    outputs:
-      run: "${{ steps.original.outputs.run || steps.recovery.outputs.run }}"
-      artifact: "${{ steps.original.outputs.artifact || steps.upload.outputs.artifact-id }}"
-      commit: "${{ steps.original.outputs.commit || steps.recovery.outputs.commit }}"
+      id-token: write
     steps:
-      -
-        name: "Project: Require trusted default branch"
-        run: "test \"$GITHUB_REF\" = refs/heads/main"
-      -
-        uses: "actions/checkout@v6"
+      - uses: actions/setup-node@v6
         with:
-          ref: "${{ github.sha }}"
-          persist-credentials: false
-          fetch-depth: 0
-        name: "Shared: actions/checkout@v6"
-      -
-        uses: "actions/setup-node@v6"
-        with:
-          node-version: 24
+          node-version: '24'
           package-manager-cache: false
-        name: "Shared: actions/setup-node@v6"
-      -
-        name: "Project: Resolve original successful staging attempt and immutable artifact"
-        id: "original"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          STAGED_RUN: "${{ inputs.staged_run }}"
-        run: "mkdir -p .verification && node scripts/publish/evidence.mjs"
-        if: "${{ !startsWith(inputs.staged_run, 'recover:') }}"
-      -
-        name: "Project: Validate catalogued never-staged original candidate"
-        id: "recovery"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          STAGED_RUN: "${{ inputs.staged_run }}"
-        run: "node scripts/publish/recovery.mjs resolve"
-        if: "startsWith(inputs.staged_run, 'recover:')"
-      -
-        uses: "actions/checkout@v6"
-        with:
-          ref: "${{ steps.recovery.outputs.commit }}"
-          path: ".verification/source"
-          fetch-depth: 0
-          persist-credentials: false
-        if: "startsWith(inputs.staged_run, 'recover:')"
-        name: "Shared: actions/checkout@v6"
-      -
-        uses: "oven-sh/setup-bun@v2"
-        with:
-          bun-version: "1.4.3"
-        if: "startsWith(inputs.staged_run, 'recover:')"
-        name: "Shared: oven-sh/setup-bun@v2"
-      -
-        run: "npm install --global npm@11.21.0 --ignore-scripts --registry=https://registry.npmjs.org"
-        if: "startsWith(inputs.staged_run, 'recover:')"
-        name: "Project: Run declared project check"
-      -
-        name: "Project: Prepare original declared Kamal test consumer"
+      - name: Check token exchange without submitting a package
         run: |
-          gem install --user-install kamal --version 2.12.0 --no-document
-          ruby -e 'require "kamal"; require "kamal/cli"; abort "Unexpected Kamal version" unless Gem.loaded_specs.fetch("kamal").version.to_s == "2.12.0"'
-        if: "startsWith(inputs.staged_run, 'recover:')"
-      -
-        name: "Project: Require original authoritative source evidence"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          STAGED_RUN: "${{ inputs.staged_run }}"
-          PUBLISH_SOURCE_SHA: "${{ steps.recovery.outputs.commit }}"
-          PUBLIC_SOURCE_IMAGE_POLICY: "authenticate"
-        run: "node scripts/workflow-supply/public/quality.mjs require-source"
-        if: "startsWith(inputs.staged_run, 'recover:')"
-      -
-        name: "Project: Fresh full verification and exact archives from clean original source"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          STAGED_RUN: "${{ inputs.staged_run }}"
-          NODE_OPTIONS: "--max-old-space-size=8192"
-        run: "node scripts/publish/recovery.mjs verify"
-        if: "startsWith(inputs.staged_run, 'recover:')"
-      -
-        uses: "actions/upload-artifact@v7"
-        id: "upload"
-        with:
-          name: "verified-npm-release-${{ github.run_id }}-${{ github.run_attempt }}"
-          path: |
-            .verification/handoff/release.json
-            .verification/handoff/*.tgz
-            .verification/handoff/*.notes.md
-          if-no-files-found: "error"
-          include-hidden-files: true
-          retention-days: 14
-        if: "startsWith(inputs.staged_run, 'recover:')"
-        name: "Shared: actions/upload-artifact@v7"
-  complete:
-    needs: "resolve"
-    runs-on: "ubuntu-latest"
-    timeout-minutes: 10
-    permissions:
-      contents: "read"
-      actions: "read"
-      id-token: "write"
-      deployments: "write"
-    steps:
-      -
-        uses: "actions/checkout@v6"
-        with:
-          ref: "${{ github.sha }}"
-          fetch-depth: 0
-          persist-credentials: false
-        name: "Shared: actions/checkout@v6"
-      -
-        uses: "actions/setup-node@v6"
-        with:
-          node-version: 24
-          package-manager-cache: false
-        name: "Shared: actions/setup-node@v6"
-      -
-        run: "npm install --global npm@11.21.0 --ignore-scripts --registry=https://registry.npmjs.org"
-        name: "Project: Run declared project check"
-      -
-        name: "Project: Revalidate original run identity before handoff"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          STAGED_RUN: "${{ inputs.staged_run }}"
-        run: |
-          if [[ "$STAGED_RUN" == recover:* ]]; then
-            node scripts/publish/recovery.mjs resolve
-          else
-            mkdir -p .verification
-            node scripts/publish/evidence.mjs
-          fi
-      -
-        uses: "actions/download-artifact@v8"
-        with:
-          artifact-ids: "${{ needs.resolve.outputs.artifact }}"
-          run-id: "${{ needs.resolve.outputs.run }}"
-          github-token: "${{ github.token }}"
-          path: ".verification/handoff"
-          digest-mismatch: "error"
-        name: "Shared: actions/download-artifact@v8"
-      -
-        name: "Project: Revalidate exact original Source quality evidence"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          PUBLIC_SOURCE_IMAGE_POLICY: "authenticate"
-        run: "node scripts/workflow-supply/public/quality.mjs require-source"
-      -
-        name: "Project: Stage catalogued recovery or complete approved original bytes"
-        env:
-          GITHUB_TOKEN: "${{ github.token }}"
-          STAGED_RUN: "${{ inputs.staged_run }}"
-        run: |
-          if [[ "$STAGED_RUN" == recover:* ]]; then
-            node scripts/publish/run.mjs recover-stage
-          else
-            node scripts/publish/run.mjs complete
-          fi
-    env:
-      PUBLISH_SOURCE_SHA: "${{ needs.resolve.outputs.commit }}"
-      STAGED_RUN: "${{ inputs.staged_run }}"
+          node --input-type=module <<'NODE'
+          const options = {redirect:'error', signal:AbortSignal.timeout(15000)}
+          let phase = 'GitHub OIDC request'
+          try {
+            const requestUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL)
+            if (requestUrl.protocol !== 'https:' || !requestUrl.hostname.endsWith('.actions.githubusercontent.com') ||
+                requestUrl.username || requestUrl.password || !process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN)
+              throw Error('Unexpected GitHub OIDC configuration')
+            requestUrl.searchParams.set('audience', 'npm:registry.npmjs.org')
+            const identity = await fetch(requestUrl, {...options, headers:{
+              Accept:'application/json', Authorization:'Bearer '+process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
+            }})
+            console.log('GitHub OIDC request: HTTP ' + identity.status)
+            if (!identity.ok) throw Error('GitHub declined identity request')
+            const assertion = (await identity.json()).value
+            if (typeof assertion !== 'string' || !assertion) throw Error('Missing GitHub assertion')
+            phase = 'npm OIDC exchange'
+            const exchanged = await fetch('https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@alneas%2feaos-cli', {
+              ...options, signal:AbortSignal.timeout(15000), method:'POST',
+              headers:{Accept:'application/json', Authorization:'Bearer '+assertion},
+            })
+            console.log('npm OIDC exchange: HTTP ' + exchanged.status)
+            if (!exchanged.ok) throw Error('npm declined exchange')
+            const {token} = await exchanged.json()
+            if (typeof token !== 'string' || !token) throw Error('npm response omitted a token')
+            console.log('npm OIDC exchange: credential issued; package operations: 0')
+          } catch {
+            console.error(phase + ': failed')
+            process.exitCode = 1
+          }
+          NODE
