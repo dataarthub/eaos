@@ -1,3 +1,5 @@
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
 import type { ResolvedPlatformConfig } from '@alneas/eaos-core/platform/config'
 import type { ServiceDefinition } from './render'
 
@@ -502,4 +504,431 @@ external: boolean }, workerImageValue?: string, agentImageValue?: string): Recor
       },
     })
   return files
+}
+
+/**
+ * Optional frontend role overrides inside `platform.operations.json`.
+ * Omitted fields use framework defaults (`memory: 30m`, `bootLimit: 1`, `retainContainers: 2`, `builder: web/Dockerfile`).
+ * @see {@link OperationsDeploymentJson} for the enclosing deployment configuration.
+ */
+export interface OperationsFrontendDeploymentJson {
+  /** Optional frontend Kamal service name; defaults to `${backendService}-frontend`. */
+  service?: string
+  /** Registry repository path without server host or tag (e.g. `ax7nrfvfjsbt/corporate-frontend`). */
+  repository: string
+  /** Optional container memory limit; defaults to `30m`. */
+  memory?: string
+  /** Optional Kamal `boot.limit`; defaults to `1`. */
+  bootLimit?: number
+  /** Optional Kamal `retain_containers`; defaults to `2`. */
+  retainContainers?: number
+  /** Optional read-only/rw volume bind mounts. */
+  volumes?: string[]
+  /** Optional Docker build overrides; defaults to `{ local: true, dockerfile: 'web/Dockerfile', context: 'web', arch: ['amd64'] }`. */
+  builder?: {
+    /** Dockerfile path relative to host root; defaults to `web/Dockerfile`. */
+    dockerfile?: string
+    /** Build context directory; defaults to `web`. */
+    context?: string
+    /** Target container architectures; defaults to `['amd64']`. */
+    arch?: ('amd64' | 'arm64')[]
+  }
+}
+
+/**
+ * Defaults-first `deployment` block inside `platform.operations.json` used to generate Backend and Frontend Kamal configs from a single JSON source of truth.
+ * @see {@link renderOperationsKamalConfig} for defaults applied when optional fields are omitted.
+ */
+export interface OperationsDeploymentJson {
+  /** Backend Kamal service name. */
+  service: string
+  /** SSH host or alias defined in `.ssh/config`. */
+  host: string
+  /** Optional SSH user; defaults to `ubuntu`. */
+  sshUser?: string
+  /** Optional SSH port; defaults to `22`. */
+  sshPort?: number
+  /** Container registry server host (e.g. `kix.ocir.io`). */
+  registry: string
+  /** Backend repository path without server host or tag. */
+  repository: string
+  /** Optional backend container memory limit; defaults to `256m`. */
+  memory?: string
+  /** Optional Kamal `deploy_timeout` in seconds; defaults to `300`. */
+  deployTimeout?: number
+  /** Optional registry credential env variable names; defaults to `KAMAL_REGISTRY_USERNAME` and `KAMAL_REGISTRY_PASSWORD`. */
+  registrySecrets?: {
+    /** Environment binding name for registry username. */
+    username?: string
+    /** Environment binding name for registry password. */
+    password?: string
+  }
+  /** Optional backend Docker build architecture list; defaults to `['amd64']`. */
+  arch?: ('amd64' | 'arm64')[]
+  /** Optional backend volume mounts. */
+  volumes?: string[]
+  /** Optional environment variable declarations (`clear` non-secrets and `secret` key names only). */
+  environment?: {
+    /** Non-secret literal environment variables; secret-looking keys are rejected. */
+    clear?: Record<string, string | number | boolean>
+    /** Environment variable names resolved at deploy time by `.kamal/secrets`. */
+    secret?: string[]
+  }
+  /** Optional frontend role configuration; omitted skips frontend Kamal generation. */
+  frontend?: OperationsFrontendDeploymentJson
+}
+
+/**
+ * Options for {@link renderOperationsKamalConfig}.
+ * @see {@link renderOperationsKamalConfig} for usage details.
+ */
+export interface RenderOperationsKamalOptions {
+  /** Host project root directory used to resolve backend build context; defaults to `'.'`. */
+  root?: string
+  /** Backend build context directory relative to `root`; defaults to `.eaos/deployments/current`. */
+  buildContext?: string
+  /** Optional host-only env-file path passed to Docker (`hostEnv`) and paired SSH public key file (`sshPublicKey`). */
+  hostEnvFile?: string
+  /** Optional SSH public key path paired with `hostEnvFile`. */
+  sshPublicKeyPath?: string
+  /** Optional SSH config file path included when `sshPublicKeyPath` is supplied. */
+  sshConfigPath?: string
+}
+
+/**
+ * Options for {@link writeOperationsKamalConfigs}.
+ * @see {@link writeOperationsKamalConfigs} for usage details.
+ */
+export interface WriteOperationsKamalOptions extends RenderOperationsKamalOptions {
+  /** Path to `platform.operations.json`; defaults to `platform.operations.json`. */
+  configPath?: string
+  /** Role selection (`backend`, `frontend`, or `all`); defaults to `all`. */
+  role?: 'backend' | 'frontend' | 'all'
+  /** Output directory for generated Kamal files; defaults to `.eaos/deployments`. */
+  outDir?: string
+  /** Read-only freshness check; throws if any generated file is missing or stale without modifying disk. */
+  check?: boolean
+}
+
+/**
+ * Summary returned by {@link writeOperationsKamalConfigs}.
+ * @see {@link writeOperationsKamalConfigs} for behavior details.
+ */
+export interface WriteOperationsKamalResult {
+  /** Absolute paths of generated (or verified in check mode) Kamal config files. */
+  files: string[]
+  /** Roles included in the operation (`backend`, `frontend`). */
+  roles: ('backend' | 'frontend')[]
+  /** True when run in read-only `--check` verification mode. */
+  checked: boolean
+}
+
+/**
+ * Options for {@link renderOperationsBoilerplate} and {@link initOperationsKamal}.
+ * @see {@link renderOperationsBoilerplate} for minimal defaults-omitted template contents.
+ */
+export interface OperationsBoilerplateOptions {
+  /** Application service prefix; defaults to `eaos-platform`. */
+  appName?: string
+  /** SSH host alias; defaults to `app-host`. */
+  host?: string
+  /** Registry server host; defaults to `kix.ocir.io`. */
+  registry?: string
+  /** Registry namespace/repository prefix; defaults to `<namespace>`. */
+  namespace?: string
+  /** Secret prefix used in `.kamal/secrets`; defaults to uppercase `appName`. */
+  secretPrefix?: string
+  /** Whether to include an optional minimal `frontend` entry; defaults to `true`. */
+  includeFrontend?: boolean
+}
+
+/**
+ * Options for {@link initOperationsKamal}.
+ * @see {@link initOperationsKamal} for file generation behavior.
+ */
+export interface InitOperationsKamalOptions extends OperationsBoilerplateOptions {
+  /** Overwrite existing files if present; defaults to `false`. */
+  force?: boolean
+}
+
+/**
+ * Result returned by {@link initOperationsKamal}.
+ * @see {@link initOperationsKamal} for details.
+ */
+export interface InitOperationsKamalResult {
+  /** Relative paths of files written to disk (`platform.operations.json`, `.kamal/secrets`). */
+  created: string[]
+}
+
+const CLEAR_SECRET_KEY_PATTERN = /(PASSWORD|PASSWD|SECRET|TOKEN|PRIVATE_KEY|API_KEY|DSN|DATABASE_URL|CONNECTION_STRING)/i
+
+function validateOperationsDeployment(deployment: OperationsDeploymentJson): void {
+  text(deployment.service, /^[a-z][a-z0-9-]{0,62}$/, 'service')
+  text(deployment.host, /^[A-Za-z0-9._-]+$/, 'host')
+  text(deployment.registry, /^[A-Za-z0-9.-]+(?::\d{1,5})?$/, 'registry')
+  text(deployment.repository, /^[a-z0-9._/-]+$/, 'repository')
+  if (deployment.sshUser !== undefined) text(deployment.sshUser, /^[a-z_][a-z0-9_-]{0,31}$/, 'sshUser')
+  if (deployment.sshPort !== undefined && (!Number.isInteger(deployment.sshPort) || deployment.sshPort < 1 || deployment.sshPort > 65535)) {
+    fail('invalid kamal sshPort')
+  }
+  const clear = deployment.environment?.clear ?? {}
+  for (const key of Object.keys(clear)) {
+    if (CLEAR_SECRET_KEY_PATTERN.test(key)) {
+      fail(`secret-like environment key "${key}" must belong in environment.secret, not environment.clear`)
+    }
+  }
+  for (const secretKey of deployment.environment?.secret ?? []) {
+    text(secretKey, /^[A-Z][A-Z0-9_]*$/, 'secret environment key')
+  }
+  if (deployment.frontend) {
+    if (deployment.frontend.service !== undefined) text(deployment.frontend.service, /^[a-z][a-z0-9-]{0,62}$/, 'frontend service')
+    text(deployment.frontend.repository, /^[a-z0-9._/-]+$/, 'frontend repository')
+  }
+}
+
+/**
+ * Render a defaults-first Kamal configuration object (`backend` or `frontend`) from a single `platform.operations.json` `deployment` block.
+ * @param role - Target Kamal role (`backend` or `frontend`).
+ * @param deployment - Host deployment JSON settings; omitted optional fields resolve to framework defaults.
+ * @param options - Optional root, build context, and host-env SSH binding paths.
+ * @returns Plain JSON-compatible Kamal deployment configuration object (YAML-compatible).
+ * @throws Invalid service/host/repository names, secret-like keys in `environment.clear`, or requesting `frontend` when omitted reject immediately.
+ * @remarks Pure and offline; never reads secret values from BWS or environment variables.
+ * @example
+ * import { renderOperationsKamalConfig } from '@alneas/eaos-cli/platform/kamal'
+ * const cfg = renderOperationsKamalConfig('frontend', { service: 'demo', host: 'app-host', registry: 'kix.ocir.io', repository: 'ns/demo', frontend: { repository: 'ns/web' } })
+ */
+export function renderOperationsKamalConfig(
+  role: 'backend' | 'frontend',
+  deployment: OperationsDeploymentJson,
+  options: RenderOperationsKamalOptions = {},
+): Record<string, unknown> {
+  validateOperationsDeployment(deployment)
+
+  const registry = {
+    server: deployment.registry,
+    username: [deployment.registrySecrets?.username ?? 'KAMAL_REGISTRY_USERNAME'],
+    password: [deployment.registrySecrets?.password ?? 'KAMAL_REGISTRY_PASSWORD'],
+  }
+  const sshBase = {
+    user: deployment.sshUser ?? 'ubuntu',
+    port: deployment.sshPort ?? 22,
+  }
+
+  if (role === 'frontend') {
+    const f = deployment.frontend
+    if (!f) fail('frontend deployment is not configured in platform.operations.json')
+    const service = f.service ?? `${deployment.service}-frontend`
+    return {
+      service,
+      image: f.repository,
+      registry,
+      boot: { limit: f.bootLimit ?? 1 },
+      retain_containers: f.retainContainers ?? 2,
+      servers: {
+        web: {
+          hosts: [deployment.host],
+          proxy: false,
+          options: {
+            'network-alias': service,
+            memory: f.memory ?? '30m',
+          },
+        },
+      },
+      volumes: f.volumes ?? [],
+      builder: {
+        local: true,
+        dockerfile: f.builder?.dockerfile ?? 'web/Dockerfile',
+        context: f.builder?.context ?? 'web',
+        arch: f.builder?.arch ?? ['amd64'],
+      },
+      ssh: sshBase,
+    }
+  }
+
+  const root = resolve(options.root ?? '.')
+  const clearEnv = Object.fromEntries(
+    Object.entries(deployment.environment?.clear ?? {}).map(([k, v]) => [k, v]),
+  )
+  const secretEnv = deployment.environment?.secret ?? []
+  if (Boolean(options.hostEnvFile) !== Boolean(options.sshPublicKeyPath)) {
+    fail('hostEnvFile and sshPublicKeyPath must be provided together')
+  }
+
+  return {
+    deploy_timeout: deployment.deployTimeout ?? 300,
+    service: deployment.service,
+    image: deployment.repository,
+    registry,
+    servers: {
+      web: {
+        hosts: [deployment.host],
+        proxy: false,
+        options: {
+          'network-alias': deployment.service,
+          memory: deployment.memory ?? '256m',
+          ...(options.hostEnvFile ? { 'env-file': options.hostEnvFile } : {}),
+        },
+      },
+    },
+    builder: {
+      local: true,
+      dockerfile: 'Dockerfile',
+      context: resolve(root, options.buildContext ?? '.eaos/deployments/current'),
+      arch: deployment.arch ?? ['amd64'],
+    },
+    ssh: {
+      ...sshBase,
+      ...(options.sshPublicKeyPath
+        ? { keys: [resolve(options.sshPublicKeyPath)], config: [resolve(options.sshConfigPath ?? resolve(root, '.ssh/config'))] }
+        : {}),
+    },
+    volumes: deployment.volumes ?? [],
+    env: options.hostEnvFile ? { clear: clearEnv } : { clear: clearEnv, secret: secretEnv },
+  }
+}
+
+/**
+ * Generate or verify generated Kamal YAML/JSON files from `platform.operations.json`.
+ * @param cwd - Host project root directory.
+ * @param options - Source JSON path, role filter, output directory, and `--check` verification mode.
+ * @returns Written or verified file paths and selected roles.
+ * @throws Missing config, invalid settings, or stale/missing outputs in `check` mode fail without modifying disk.
+ * @remarks Defaults are supplied by the framework; in `check` mode no files are created or repaired.
+ * @example
+ * import { writeOperationsKamalConfigs } from '@alneas/eaos-cli/platform/kamal'
+ * const res = await writeOperationsKamalConfigs(process.cwd(), { role: 'all' })
+ */
+export async function writeOperationsKamalConfigs(
+  cwd: string,
+  options: WriteOperationsKamalOptions = {},
+): Promise<WriteOperationsKamalResult> {
+  const root = resolve(cwd)
+  const configPath = resolve(root, options.configPath ?? 'platform.operations.json')
+  const parsed = JSON.parse(await readFile(configPath, 'utf8')) as { deployment?: OperationsDeploymentJson }
+  if (!parsed.deployment) fail('platform.operations.json is missing a deployment object')
+
+  const requestedRole = options.role ?? 'all'
+  const roles: ('backend' | 'frontend')[] = []
+  if (requestedRole === 'backend' || requestedRole === 'all') roles.push('backend')
+  if (requestedRole === 'frontend' || (requestedRole === 'all' && parsed.deployment.frontend)) roles.push('frontend')
+
+  const outDir = resolve(root, options.outDir ?? '.eaos/deployments')
+  const files: string[] = []
+  for (const role of roles) {
+    const filename = role === 'backend' ? 'deploy-backend.yml' : 'deploy-frontend.yml'
+    const targetPath = resolve(outDir, filename)
+    const rendered = serialize(renderOperationsKamalConfig(role, parsed.deployment, { ...options, root }))
+    if (options.check) {
+      let existing: string
+      try {
+        existing = await readFile(targetPath, 'utf8')
+      } catch {
+        fail(`Generated Kamal file is missing: ${targetPath}`)
+      }
+      if (existing !== rendered) {
+        fail(`Generated Kamal file is stale: ${targetPath}`)
+      }
+    } else {
+      await mkdir(dirname(targetPath), { recursive: true })
+      await writeFile(targetPath, rendered, 'utf8')
+    }
+    files.push(targetPath)
+  }
+
+  return { files, roles, checked: Boolean(options.check) }
+}
+
+/**
+ * Render minimal, defaults-omitted boilerplate files (`platform.operations.json` and `.kamal/secrets`) for a host project.
+ * @param options - Host naming, registry, and optional frontend role toggle.
+ * @returns Map of relative file paths to serialized boilerplate contents with zero plaintext credentials.
+ * @throws Never throws for valid options.
+ * @remarks Only essential host identifiers are included; standard defaults (`sshUser`, `sshPort`, `memory`, `bootLimit`, `retainContainers`, `builder`) are intentionally omitted and supplied by `renderOperationsKamalConfig`.
+ * @example
+ * import { renderOperationsBoilerplate } from '@alneas/eaos-cli/platform/kamal'
+ * const files = renderOperationsBoilerplate({ appName: 'acme', host: 'acme-app', registry: 'kix.ocir.io' })
+ */
+export function renderOperationsBoilerplate(options: OperationsBoilerplateOptions = {}): Record<string, string> {
+  const appName = options.appName ?? 'eaos-platform'
+  const host = options.host ?? 'app-host'
+  const registry = options.registry ?? 'kix.ocir.io'
+  const namespace = options.namespace ?? 'example-namespace'
+  const secretPrefix = (options.secretPrefix ?? appName.toUpperCase().replace(/[^A-Z0-9]+/g, '_')).replace(/_+$/, '')
+  const includeFrontend = options.includeFrontend ?? true
+
+  const operationsJson = {
+    version: 1,
+    secrets: { prefix: secretPrefix },
+    deployment: {
+      service: `${appName}-backend`,
+      host,
+      registry,
+      repository: `${namespace}/${appName}-backend`,
+      environment: {
+        clear: {
+          NODE_ENV: 'production',
+          PORT: 8080,
+        },
+        secret: ['DATABASE_URL'],
+      },
+      ...(includeFrontend
+        ? {
+            frontend: {
+              service: `${appName}-frontend`,
+              repository: `${namespace}/${appName}-frontend`,
+            },
+          }
+        : {}),
+    },
+  }
+
+  const secretsTemplate = [
+    '# Generated boilerplate: resolve credentials at deploy time without committing plaintext secrets.',
+    '# Expects non-secret host metadata in platform.operations.json and secret lookup via BWS or Keychain.',
+    `export BWS_SECRET_PREFIX="\${BWS_SECRET_PREFIX:-${secretPrefix}}"`,
+    'KAMAL_REGISTRY_USERNAME=${KAMAL_REGISTRY_USERNAME:-}',
+    'KAMAL_REGISTRY_PASSWORD=${KAMAL_REGISTRY_PASSWORD:-}',
+    'DATABASE_URL=${DATABASE_URL:-}',
+    '',
+  ].join('\n')
+
+  return {
+    'platform.operations.json': `${JSON.stringify(operationsJson, null, 2)}\n`,
+    '.kamal/secrets': secretsTemplate,
+  }
+}
+
+/**
+ * Initialize minimal defaults-first Kamal boilerplate (`platform.operations.json`, `.kamal/secrets`) inside a host project.
+ * @param cwd - Target host directory.
+ * @param options - Template options and overwrite guard (`force=false` by default).
+ * @returns Relative paths of created files.
+ * @throws Refuses to overwrite existing files unless `force` is true.
+ * @remarks Creates no plaintext credentials and omits framework defaults so `platform.operations.json` stays minimal.
+ * @example
+ * import { initOperationsKamal } from '@alneas/eaos-cli/platform/kamal'
+ * const init = await initOperationsKamal(process.cwd(), { appName: 'acme', host: 'acme-app' })
+ */
+export async function initOperationsKamal(
+  cwd: string,
+  options: InitOperationsKamalOptions = {},
+): Promise<InitOperationsKamalResult> {
+  const root = resolve(cwd)
+  const files = renderOperationsBoilerplate(options)
+  if (!options.force) {
+    for (const rel of Object.keys(files)) {
+      const target = resolve(root, rel)
+      const exists = await stat(target).then(() => true, () => false)
+      if (exists) fail(`Refusing to overwrite existing file without --force: ${rel}`)
+    }
+  }
+  const created: string[] = []
+  for (const [rel, content] of Object.entries(files)) {
+    const target = resolve(root, rel)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, content, 'utf8')
+    created.push(rel)
+  }
+  return { created }
 }

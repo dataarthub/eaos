@@ -16,12 +16,45 @@ import { cliVersion } from '../../version'
  */
 export function renderOciAdbTemplate(appName: string): Record<string, string> {
   if (!/^[a-z][a-z0-9-]{0,48}$/.test(appName)) throw new Error('Invalid preset application name')
+  const infraSkeleton = {
+    appName,
+    compartmentId: '',
+    availabilityDomain: '',
+    objectStorageNamespace: '',
+    sshCidr: '',
+    compute: {
+      edge: {
+        imageId: '',
+      },
+    },
+    database: {
+      name: '',
+      version: '26ai',
+    },
+  }
   return {
     'pulumi/Pulumi.yaml': `name: ${appName}\nruntime:\n  name: nodejs\n  options:\n    typescript: true\ndescription: EAOS OCI Autonomous Database preset\n`,
+    'pulumi/infra.json': JSON.stringify(infraSkeleton, null, 2) + '\n',
     'pulumi/package.json': JSON.stringify({ name: `${appName}-infra`, private: true, type: 'module', dependencies: { '@alneas/eaos-cli': '^' + cliVersion, '@pulumi/pulumi': '^3.268.0', '@pulumi/oci': '^5.3.1' } }, null, 2) + '\n',
-    'pulumi/tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, skipLibCheck: true } }, null, 2) + '\n',
-    'pulumi/custom.ts': `import type { OciAdbPresetArgs } from '@alneas/eaos-cli/presets/oci-adb'\n// Host-owned escape hatch. Keep credentials as Pulumi Input/secret values.\nexport const customize = (args: OciAdbPresetArgs): OciAdbPresetArgs => args\n`,
-    'pulumi/index.ts': `import * as pulumi from '@pulumi/pulumi'\nimport { createOciAdbPreset } from '@alneas/eaos-cli/presets/oci-adb'\nimport { customize } from './custom.js'\nconst config = new pulumi.Config('eaos')\nconst stack = createOciAdbPreset(${JSON.stringify(appName)}, customize({\n  compartmentId: config.require('compartmentId'),\n  availabilityDomain: config.require('availabilityDomain'),\n  edgeImageId: config.require('edgeImageId'),\n  workerImageId: config.require('workerImageId'),\n  sshAuthorizedKeys: config.require('sshAuthorizedKeys'),\n  sshCidr: config.require('sshCidr'),\n  dbName: config.require('dbName'),\n  dbVersion: config.require('dbVersion'),\n  adminPassword: config.requireSecret('adminPassword'),\n  objectStorageNamespace: config.require('objectStorageNamespace'),\n}))\nexport const bindings = stack.bindings\n`,
+    'pulumi/tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', resolveJsonModule: true, strict: true, skipLibCheck: true } }, null, 2) + '\n',
+    'pulumi/custom.ts': [
+      `import type { ResolvedOciAdbInfraJson } from '@alneas/eaos-cli/presets/oci-adb'`,
+      `// Host-owned escape hatch: override resolved infra.json defaults or add custom OCI resources.`,
+      `// Never commit secrets to infra.json or Pulumi.<stack>.yaml; pass secrets via env/BWS + pulumi.secret(...).`,
+      `export const customize = (resolved: ResolvedOciAdbInfraJson): ResolvedOciAdbInfraJson => resolved`,
+      `export const defineCustomResources = (_stack: unknown) => ({})`,
+      ``,
+    ].join('\n'),
+    'pulumi/index.ts': [
+      `import { createOciAdbStackFromConfig } from '@alneas/eaos-cli/presets/oci-adb'`,
+      `import infra from './infra.json' with { type: 'json' }`,
+      `import { customize, defineCustomResources } from './custom.js'`,
+      ``,
+      `const stack = createOciAdbStackFromConfig(infra, { customize })`,
+      `export const custom = defineCustomResources(stack)`,
+      `export const bindings = stack.bindings`,
+      ``,
+    ].join('\n'),
     'pulumi/.gitignore': 'node_modules/\n.env\n.env.*\n',
   }
 }

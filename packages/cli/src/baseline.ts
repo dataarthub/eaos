@@ -1,3 +1,20 @@
+export {
+  renderOracleLiquibaseSql,
+  renderOracleLiquibaseFromContract,
+  renderOracleBaselineSql,
+  planOracleDriftFromSnapshot,
+  readJsonInput,
+  writeFormattedSql,
+  type OracleLiquibaseColumnSpec,
+  type OracleLiquibaseTableSpec,
+  type OracleVpdPolicySpec,
+  type OracleTableGrantSpec,
+  type OracleLiquibaseReleaseOptions,
+  type OracleLiquibaseBaselineOptions,
+  type OracleSchemaSnapshot,
+  type OracleDriftItem,
+  type OracleDriftPlan,
+} from './db/liquibase'
 import { squashDatabaseContract, type DatabaseBaselineOptions } from './baseline-databases'
 export { squashDatabaseContract,baselineImages,type DatabaseBaselineOptions,type DatabaseBaselineCompilation } from './baseline-databases'
 import { DatabaseSync } from 'node:sqlite'

@@ -2,7 +2,15 @@ import { afterEach, expect, test } from 'bun:test'
 import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Command } from 'commander'
+import { registerArchitectureCommands } from '../commands/architecture'
 import { generatePlatform, type PlatformManifest } from './index'
+import {
+  initOperationsKamal,
+  renderOperationsBoilerplate,
+  renderOperationsKamalConfig,
+  writeOperationsKamalConfigs,
+} from './kamal'
 import { emailIdentitySchema, renderPlatform, resolveManifest } from './render'
 
 const input = (): PlatformManifest => ({
@@ -223,4 +231,71 @@ test('target changes prune only tracked outputs, and protect edits to Kamal file
   await generatePlatform(root)
   expect(await readdir(output)).toContain('compose.yml')
   expect(await readdir(output)).not.toContain('kamal-backend.yml')
+})
+
+test('renderOperationsKamalConfig applies defaults and rejects secret-like keys in clear env', () => {
+  const backend = renderOperationsKamalConfig('backend', {
+    service: 'acme-backend',
+    host: 'acme-app',
+    registry: 'kix.ocir.io',
+    repository: 'ns/acme-backend',
+  }, { root: '/tmp/acme' }) as any
+  expect(backend.deploy_timeout).toBe(300)
+  expect(backend.servers.web.options.memory).toBe('256m')
+  expect(backend.ssh).toEqual({ user: 'ubuntu', port: 22 })
+
+  const frontend = renderOperationsKamalConfig('frontend', {
+    service: 'acme-backend',
+    host: 'acme-app',
+    registry: 'kix.ocir.io',
+    repository: 'ns/acme-backend',
+    frontend: { repository: 'ns/acme-frontend' },
+  }) as any
+  expect(frontend.service).toBe('acme-backend-frontend')
+  expect(frontend.boot).toEqual({ limit: 1 })
+  expect(frontend.retain_containers).toBe(2)
+  expect(frontend.servers.web.options.memory).toBe('30m')
+  expect(frontend.builder).toEqual({ local: true, dockerfile: 'web/Dockerfile', context: 'web', arch: ['amd64'] })
+
+  expect(() =>
+    renderOperationsKamalConfig('backend', {
+      service: 'acme-backend',
+      host: 'acme-app',
+      registry: 'kix.ocir.io',
+      repository: 'ns/acme-backend',
+      environment: { clear: { DATABASE_PASSWORD: 'nope' } },
+    }),
+  ).toThrow('secret-like')
+})
+
+test('renderOperationsBoilerplate omits defaults and writeOperationsKamalConfigs supports check mode', async () => {
+  const files = renderOperationsBoilerplate({ appName: 'acme', host: 'acme-app', registry: 'kix.ocir.io', namespace: 'ns' })
+  const ops = JSON.parse(files['platform.operations.json'])
+  expect(ops.deployment.sshUser).toBeUndefined()
+  expect(ops.deployment.memory).toBeUndefined()
+  expect(ops.deployment.frontend.memory).toBeUndefined()
+  expect(files['.kamal/secrets']).not.toContain('acme-secret-value')
+
+  const root = await mkdtemp(join(tmpdir(), 'eaos-kamal-ops-'))
+  roots.push(root)
+  const init = await initOperationsKamal(root, { appName: 'acme', host: 'acme-app', namespace: 'ns' })
+  expect(init.created).toEqual(['platform.operations.json', '.kamal/secrets'])
+  await expect(initOperationsKamal(root, { appName: 'acme' })).rejects.toThrow('--force')
+
+  const rendered = await writeOperationsKamalConfigs(root, { role: 'all' })
+  expect(rendered.roles).toEqual(['backend', 'frontend'])
+  expect(rendered.checked).toBe(false)
+
+  const verified = await writeOperationsKamalConfigs(root, { role: 'all', check: true })
+  expect(verified.checked).toBe(true)
+
+  await writeFile(rendered.files[1], 'drifted', 'utf8')
+  await expect(writeOperationsKamalConfigs(root, { role: 'all', check: true })).rejects.toThrow('stale')
+})
+
+test('registerArchitectureCommands registers kamal:init and kamal:render', () => {
+  const program = new Command('eaos')
+  registerArchitectureCommands(program)
+  const names = program.commands.map(c => c.name())
+  expect(names).toEqual(expect.arrayContaining(['kamal:init', 'kamal:render', 'preset:sync']))
 })

@@ -1,0 +1,19 @@
+{
+  "instances": {
+    "instance-edge": {
+      "shape": "VM.Standard.E2.1.Micro",
+      "shapeConfig": { "memoryInGbs": 1, "ocpus": 1, "vcpus": 2 },
+      "bootVolumeSizeInGbs": "50"
+    },
+    "instance-arm": {
+      "shape": "VM.Standard.A1.Flex",
+      "shapeConfig": { "memoryInGbs": 12, "ocpus": 2 },
+      "bootVolumeSizeInGbs": "50"
+    },
+    "instance-worker": {
+      "shape": "VM.Standard.E2.1.Micro",
+      "shapeConfig": { "memoryInGbs": 1, "ocpus": 1, "vcpus": 2 },
+      "bootVolumeSizeInGbs": "50"
+    }
+  }
+}
