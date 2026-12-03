@@ -5,6 +5,7 @@ import {mkdir,writeFile,appendFile,readFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
 import {releaseTarget,assertReleaseSelection} from './context.mjs';
 import {sourceHash} from '../source-state.mjs';
 import {assertLatestConsumer} from '../verification-state.mjs';
@@ -98,15 +99,27 @@ export function assertRecoveryBundle(manifest,c){
  if(c.sourceCandidate)assert.equal(manifest.artifacts[0].sha256,c.sourceCandidate.sha256,'Recovery must use the catalogued Source archive');
 }
 
-async function verifySourceCandidate(c,source,run,handoffOriginal){
+export async function readRecoveryEvidence(label,read){
+ for(let attempt=1;;attempt++){
+  try{return await read();}catch(error){
+   const transient=(error instanceof TypeError&&error.message==='fetch failed')||['TimeoutError','AbortError'].includes(error?.name);
+   if(!transient)throw error;
+   if(attempt===3)throw new Error(`${label} transport failed after 3 attempts`,{cause:error});
+   console.log(`${label} transport interrupted; retrying read ${attempt+1}/3`);
+   await delay(200*attempt);
+  }
+ }
+}
+
+async function verifySourceCandidate(c,source,run,checkOriginal,handoffOriginal){
  const importOriginal=file=>import(pathToFileURL(join(source,'scripts',file)).href);
  const [{requireSource},{candidateAdmission,downloadCandidate},{verifyCandidateIdentity}]=await Promise.all([
   importOriginal('workflow-supply/public/quality.mjs'),importOriginal('publish/source-candidate.mjs'),importOriginal('release-contract.mjs'),
  ]);
- const proof=await requireSource(source,{imagePolicy:'authenticate'});
+ const proof=await readRecoveryEvidence('Source proof',()=>requireSource(source,{imagePolicy:'authenticate'}));
  assert.equal(proof.run.id,c.sourceCandidate.runId,'Authoritative Source run has changed');
  assert.equal(proof.run.head_sha,c.commit);
- const candidate=await downloadCandidate(proof.run);
+ const candidate=await readRecoveryEvidence('Source archive',()=>downloadCandidate(proof.run));
  try{
   const manifestPath=join(candidate.directory,'bundle.json');
   const hash=await sourceHash(source);
@@ -115,6 +128,7 @@ async function verifySourceCandidate(c,source,run,handoffOriginal){
   verifyCandidateIdentity(initial,identity);
   const target=initial.archives.find(a=>a.name===recoverySelection(c).name);
   assert.equal(target?.sha256,c.sourceCandidate.sha256,'Recovery must use the catalogued Source archive');
+  checkOriginal();
   run('bun',['run','test:ai-drafts:browser']);
   run('bun',['run','test:consumer','--',candidate.directory]);
   const final=JSON.parse(await readFile(manifestPath,'utf8'));
@@ -134,13 +148,16 @@ async function verifyOriginal(c){
  const run=(command,args)=>execFileSync(command,args,{cwd:source,stdio:'inherit',env:process.env,timeout:1200000});
  // Full original-source verification runs under the real dispatch context, never a forged release event.
  run('bun',['install','--frozen-lockfile','--ignore-scripts','--linker','hoisted','--registry=https://registry.npmjs.org']);
- run('bun',['run','secrets:setup']);run('bun',['run','check']);run('bun',['run','secrets:check','--','--history']);run('bunx',['playwright','install','--with-deps','chromium']);
+ const checkOriginal=()=>{
+  run('bun',['run','secrets:setup']);run('bun',['run','check']);run('bun',['run','secrets:check','--','--history']);run('bunx',['playwright','install','--with-deps','chromium']);
+ };
  const handoffOriginal=async bundle=>{
   assert.equal(git(source,['status','--porcelain']),'');
   assert.deepEqual(await recoveryContext(),c,'Recovery evidence changed during verification');
   await handoff(bundle,join(root,'.verification/handoff'),source,{selection:recoverySelection(c),recovery:{candidate:c.id,originalRun:c.originalRun,controlCommit:c.controlCommit}});
  };
- if(c.sourceCandidate)return verifySourceCandidate(c,source,run,handoffOriginal);
+ if(c.sourceCandidate)return verifySourceCandidate(c,source,run,checkOriginal,handoffOriginal);
+ checkOriginal();
  const bundle=execFileSync(process.execPath,['scripts/release.mjs','prepare','--final'],{cwd:source,encoding:'utf8',env:process.env,timeout:300000}).trim();
  run('bun',['run','test:consumer','--',bundle]);run('bun',['run','release:verify','--',bundle]);
  await handoffOriginal(bundle);
