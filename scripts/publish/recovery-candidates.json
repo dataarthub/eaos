@@ -64,5 +64,23 @@
       "sha256": "07f7fc90345a6aafdcf6f03f46d9e17e1b4e984e22e7d3615a98721d59c0b413"
     },
     "reason": "Original staging was skipped after runner-image reverification passed its consumers but failed final verification because the local quality receipt was missing. Recover the exact Source archive under the unchanged lightweight tag."
+  },
+  "cli-040-source-read-recovery": {
+    "releaseId": 467177030,
+    "tag": "eaos-cli-v0.4.0",
+    "tagType": "commit",
+    "tagObject": "fc3ab1d8c091f12dea59ce8a0554ce52c8d04abf",
+    "commit": "fc3ab1d8c091f12dea59ce8a0554ce52c8d04abf",
+    "originalRun": 47021202242,
+    "sourceCandidate": {
+      "runId": 47018776095,
+      "sha256": "07f7fc90345a6aafdcf6f03f46d9e17e1b4e984e22e7d3615a98721d59c0b413"
+    },
+    "reason": "The first recovery passed original-source authentication and full quality checks but failed a read-only Source evidence fetch before artifact upload. Revalidate the skipped writer and keep the exact original archive.",
+    "previousProducer": {
+      "candidate": "cli-040-source-archive",
+      "runId": 47023908893,
+      "controlCommit": "49bddb7a88f30dbe50360c24600146169ff8ee7d"
+    }
   }
 }
