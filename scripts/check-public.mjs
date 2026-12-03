@@ -20,6 +20,18 @@ export function validateChangeset(text,entries,file='change record') {
   const targets=fragmentTargets(text,{minimumSummaryLength:30})
   for(const name of targets)assert.ok(entries.some(pkg=>pkg.name===name),`Unknown target: ${file}`)
 }
+export function validateWorkspaceLockfile(lockText,entries) {
+  assert.ok(!lockText.includes('@dataarthub/'),'Private lock dependency')
+  const normalized=lockText.replace(/,\s*([}\]])/g,'$1')
+  const parsed=JSON.parse(normalized)
+  const workspaces=parsed?.workspaces
+  assert.ok(workspaces&&typeof workspaces==='object','Missing workspaces section in bun.lock')
+  for(const pkg of entries) {
+    const entry=workspaces[pkg.directory]
+    assert.ok(entry&&typeof entry==='object',`Missing bun.lock workspace entry for ${pkg.directory}`)
+    assert.equal(entry.version,pkg.version,`Out-of-sync bun.lock version for ${pkg.directory}: expected ${pkg.version}, found ${entry.version??'missing'}. Run bun install --lockfile-only or sync bun.lock.`)
+  }
+}
 if(process.argv[1]===import.meta.filename) {
   const entries=await packages()
   for(const pkg of entries) {
@@ -37,6 +49,6 @@ if(process.argv[1]===import.meta.filename) {
     validateChangeset(text,entries,file)
   }
   const lock=await readFile(join(root,'bun.lock'),'utf8')
-  assert.ok(!lock.includes('@dataarthub/'),'Private lock dependency')
+  validateWorkspaceLockfile(lock,entries)
   console.log('Public metadata, Changesets and dependency order verified:',publicationOrder(entries).map(x=>x.name).join(' -> '))
 }
