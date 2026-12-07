@@ -1,5 +1,6 @@
 import * as pulumi from '@pulumi/pulumi'
 import * as oci from '@pulumi/oci'
+import { isIPv4 } from 'node:net'
 export { createOciAutonomousDatabase, referenceOciAutonomousDatabase, selectOciAdbConnectionString } from './database'
 export type { OciAutonomousDatabaseArgs, OciAdbConnectionSelection } from './database'
 export { createOciNetworkLoadBalancer, createOciBastion, createOciNlbIngressRules } from './access'
@@ -137,6 +138,9 @@ export interface OciPrivateNetworkArgs {
    * Explicit ingress rules attached to the private subnet security list.
    */
   privateIngress?: oci.core.SecurityListArgs['ingressSecurityRules']
+
+  /** When the API runs on a separate worker, append its single-edge ingress rule. */
+  workerApi?: OciWorkerApiIngress
       /**
    * Optional reviewed Oracle service-network ID/CIDR pair; omission means no implicit provider lookup or service route.
    */
@@ -149,11 +153,47 @@ export interface OciPrivateNetworkArgs {
 }
 
 /**
+ * Worker API ingress for a split-host deployment.
+ * @see {@link createOciWorkerApiIngressRule} for a binding example.
+ */
+export interface OciWorkerApiIngress {
+  /** IPv4 address of the edge host, without a prefix. */
+  edgeIp: string
+  /** TCP port bound by the API on the worker. */
+  port: number
+}
+
+/**
+ * Create the stateful ingress rule for the configured edge host and worker API port.
+ * @param binding - The edge host IPv4 address and the worker API's TCP port.
+ * @returns A rule granting that host access to the specified TCP port.
+ * @throws If the address is invalid, unspecified or broadcast, or the port is outside 1–65535.
+ * @example
+ * import { createOciWorkerApiIngressRule } from '@alneas/eaos-cli/presets/oci-adb/infra'
+ *
+ * const rule = createOciWorkerApiIngressRule({ edgeIp: '10.0.0.12', port: 8080 })
+ */
+export function createOciWorkerApiIngressRule({ edgeIp, port }: OciWorkerApiIngress) {
+  if (typeof edgeIp !== 'string' || !isIPv4(edgeIp) || edgeIp === '0.0.0.0' || edgeIp === '255.255.255.255') {
+    throw new Error('OCI worker API: edgeIp must be a single IPv4 host address')
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('OCI worker API: port must be an integer between 1 and 65535')
+  }
+  return {
+    description: 'Allow Platform worker API from VCN ingress',
+    protocol: '6', source: `${edgeIp}/32`, sourceType: 'CIDR_BLOCK',
+    tcpOptions: { min: port, max: port },
+  }
+}
+
+/**
  * Build the private Kratos and worker API TCP ingress rules for the default EAOS layout.
  * @param source - Source CIDR/Input; defaults to the VCN range 10.0.0.0/16.
- * @param callers - Optional per-service source overrides for Kratos public and worker API traffic.
- * @returns Rules for TCP 4434, 4433 and 3000 using the supplied source scopes.
- * @remarks Pure rule construction; it does not attach security lists or validate whether caller-supplied CIDRs are private. Hosts must avoid exposing administrative ports publicly.
+ * @param callers - Optional Kratos public source and explicit split worker API settings.
+ * @returns Kratos ingress and, when explicitly configured, the worker API ingress rule.
+ * @throws If both worker bindings are supplied or the explicit worker binding is invalid.
+ * @remarks Callers attach these rules to a security list and must keep administrative ports private.
  * @example
  * import { defaultEoasPrivateIngressRules } from '@alneas/eaos-cli/presets/oci-adb/infra'
  * const rules = defaultEoasPrivateIngressRules('10.0.0.0/16')
@@ -164,13 +204,22 @@ export function defaultEoasPrivateIngressRules(source: pulumi.Input<string> = '1
  */
 kratosPublicSource?: pulumi.Input<string>; 
 /**
- * Optional CIDR/Input overriding the common source for TCP 3000 worker API traffic; omitted uses source.
+ * Explicit split worker API binding.
+ */
+workerApi?: OciWorkerApiIngress;
+/**
+ * Legacy opt-in source for a deployed TCP 3000 worker rule. Use workerApi for new configurations.
  */
 workerApiSource?: pulumi.Input<string> } = {}): NonNullable<oci.core.SecurityListArgs['ingressSecurityRules']> {
+  if (callers.workerApi && callers.workerApiSource !== undefined) throw new Error('OCI worker API: choose one ingress binding')
   return [
     { description: 'Allow Kratos admin API from VCN workers', protocol: '6', source, sourceType: 'CIDR_BLOCK', tcpOptions: { min: 4434, max: 4434 } },
     { description: 'Allow Kratos public API from VCN workers', protocol: '6', source: callers.kratosPublicSource ?? source, sourceType: 'CIDR_BLOCK', tcpOptions: { min: 4433, max: 4433 } },
-    { description: 'Allow Platform worker API from VCN ingress', protocol: '6', source: callers.workerApiSource ?? source, sourceType: 'CIDR_BLOCK', tcpOptions: { min: 3000, max: 3000 } },
+    ...(callers.workerApi ? [createOciWorkerApiIngressRule(callers.workerApi)] : []),
+    ...(callers.workerApiSource !== undefined ? [{
+      description: 'Allow Platform worker API from VCN ingress', protocol: '6', source: callers.workerApiSource,
+      sourceType: 'CIDR_BLOCK', tcpOptions: { min: 3000, max: 3000 },
+    }] : []),
   ]
 }
 
@@ -187,6 +236,7 @@ workerApiSource?: pulumi.Input<string> } = {}): NonNullable<oci.core.SecurityLis
  * export function defineHostResource(args: Parameters<typeof createOciPrivateNetwork>[1], options?: Parameters<typeof createOciPrivateNetwork>[2]) { return createOciPrivateNetwork('example', args, options) }
  */
 export function createOciPrivateNetwork(name: string, args: OciPrivateNetworkArgs, options?: pulumi.CustomResourceOptions) {
+  const workerApiRule = args.workerApi === undefined ? undefined : createOciWorkerApiIngressRule(args.workerApi)
   const r = args.resources || {}
   if (r.serviceGateway && !args.serviceNetwork) throw new Error('OCI network: serviceGateway customization requires serviceNetwork')
   const compartmentId = args.resourceCompartmentId ?? args.compartmentId
@@ -222,8 +272,12 @@ export function createOciPrivateNetwork(name: string, args: OciPrivateNetworkArg
   const publicSecurityList = new oci.core.SecurityList(r.publicSecurityList?.name ?? `${name}-public-security-list`, {
     ...base, ingressSecurityRules: args.publicIngress ?? [], egressSecurityRules: [{ destination: '0.0.0.0/0', protocol: 'all' }], ...r.publicSecurityList?.args,
   }, opts(r.publicSecurityList?.options))
+  const privateIngress = args.privateIngress ?? defaultEoasPrivateIngressRules(args.cidrBlock ?? '10.0.0.0/16')
+  const ingressSecurityRules = workerApiRule
+    ? pulumi.output(privateIngress).apply(rules => [...rules, workerApiRule])
+    : privateIngress
   const privateSecurityList = new oci.core.SecurityList(r.privateSecurityList?.name ?? `${name}-private-security-list`, {
-    ...base, ingressSecurityRules: args.privateIngress ?? defaultEoasPrivateIngressRules(args.cidrBlock ?? '10.0.0.0/16'), egressSecurityRules: [{ destination: '0.0.0.0/0', protocol: 'all' }], ...r.privateSecurityList?.args,
+    ...base, ingressSecurityRules, egressSecurityRules: [{ destination: '0.0.0.0/0', protocol: 'all' }], ...r.privateSecurityList?.args,
   }, opts(r.privateSecurityList?.options))
   const publicSubnet = new oci.core.Subnet(r.publicSubnet?.name ?? `${name}-public-subnet`, {
     ...base, cidrBlock: args.publicSubnetCidrBlock ?? '10.0.0.0/24', dnsLabel: 'public', dhcpOptionsId: dhcpOptions.id,

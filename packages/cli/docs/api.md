@@ -1527,6 +1527,53 @@ import { createOciVaultSecret } from '@alneas/eaos-cli/presets/oci-adb/infra'
 export function defineHostResource(args: Parameters<typeof createOciVaultSecret>[1], options?: Parameters<typeof createOciVaultSecret>[2]) { return createOciVaultSecret('example', args, options) }
 ```
 
+<a id="api-createOciWorkerApiIngressRule"></a>
+
+## [FUNCTION] `createOciWorkerApiIngressRule`
+
+Create the stateful ingress rule for the configured edge host and worker API port.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb/infra`.
+
+### Signature
+
+```typescript
+declare function createOciWorkerApiIngressRule({ edgeIp, port }: OciWorkerApiIngress): {
+    description: string;
+    protocol: string;
+    source: string;
+    sourceType: string;
+    tcpOptions: {
+        min: number;
+        max: number;
+    };
+};
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `{ edgeIp, port }` | `OciWorkerApiIngress` | Yes | The edge host IPv4 address and the worker API's TCP port. |
+
+### Returns
+
+`{     description: string;     protocol: string;     source: string;     sourceType: string;     tcpOptions: {         min: number;         max: number;     }; }`
+
+A rule granting that host access to the specified TCP port.
+
+### Errors and rejections
+
+If the address is invalid, unspecified or broadcast, or the port is outside 1–65535.
+
+### Example
+
+```typescript
+import { createOciWorkerApiIngressRule } from '@alneas/eaos-cli/presets/oci-adb/infra'
+
+const rule = createOciWorkerApiIngressRule({ edgeIp: '10.0.0.12', port: 8080 })
+```
+
 <a id="api-createPluginDevApp"></a>
 
 ## [FUNCTION] `createPluginDevApp`
@@ -1725,6 +1772,7 @@ Imports: `@alneas/eaos-cli/presets/oci-adb/infra`.
 ```typescript
 declare function defaultEoasPrivateIngressRules(source?: pulumi.Input<string>, callers?: {
     kratosPublicSource?: pulumi.Input<string>;
+    workerApi?: OciWorkerApiIngress;
     workerApiSource?: pulumi.Input<string>;
 }): NonNullable<oci.core.SecurityListArgs['ingressSecurityRules']>;
 ```
@@ -1734,17 +1782,21 @@ declare function defaultEoasPrivateIngressRules(source?: pulumi.Input<string>, c
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
 | `source` | `pulumi.Input<string>` | No | Source CIDR/Input; defaults to the VCN range 10.0.0.0/16. |
-| `callers` | `{     kratosPublicSource?: pulumi.Input<string>;     workerApiSource?: pulumi.Input<string>; }` | No | Optional per-service source overrides for Kratos public and worker API traffic. |
+| `callers` | `{     kratosPublicSource?: pulumi.Input<string>;     workerApi?: OciWorkerApiIngress;     workerApiSource?: pulumi.Input<string>; }` | No | Optional Kratos public source and explicit split worker API settings. |
 
 ### Returns
 
 `NonNullable<oci.core.SecurityListArgs['ingressSecurityRules']>`
 
-Rules for TCP 4434, 4433 and 3000 using the supplied source scopes.
+Kratos ingress and, when explicitly configured, the worker API ingress rule.
 
 ### Remarks
 
-Pure rule construction; it does not attach security lists or validate whether caller-supplied CIDRs are private. Hosts must avoid exposing administrative ports publicly.
+Callers attach these rules to a security list and must keep administrative ports private.
+
+### Errors and rejections
+
+If both worker bindings are supplied or the explicit worker binding is invalid.
 
 ### Public members
 
@@ -1753,9 +1805,14 @@ Pure rule construction; it does not attach security lists or validate whether ca
 Optional CIDR/Input overriding the common source for TCP 4433 Kratos public API traffic; omitted uses source.
 
 
+#### `callers.workerApi`
+
+Explicit split worker API binding.
+
+
 #### `callers.workerApiSource`
 
-Optional CIDR/Input overriding the common source for TCP 3000 worker API traffic; omitted uses source.
+Legacy opt-in source for a deployed TCP 3000 worker rule. Use workerApi for new configurations.
 
 
 
@@ -3541,6 +3598,7 @@ interface KamalDeployment {
         host: string;
         privateAddress: string;
         kratosAdminUrl: string;
+        only?: boolean;
         arch?: 'amd64' | 'arm64';
         ssh?: {
             user?: string;
@@ -3575,7 +3633,7 @@ interface KamalDeployment {
 | `registry` | `{     usernameSecret?: string;     passwordSecret?: string; }` | No | Registry credential environment-binding names; plaintext values are supplied by the host at execution. |
 | `runtimeDirectory` | `string` | No | Host runtime directory for generated configuration and secrets mounts. |
 | `runtimeFiles` | `{     kratosConfig?: string;     databasePassword?: string;     tlsDirectory?: string; }` | No | Registered host paths for identity configuration, database password and optional TLS files. |
-| `worker` | `{     host: string;     privateAddress: string;     kratosAdminUrl: string;     arch?: 'amd64' \| 'arm64';     ssh?: {         user?: string;         port?: number;     };     service?: string; }` | No | Optional separate worker host and private service endpoints. |
+| `worker` | `{     host: string;     privateAddress: string;     kratosAdminUrl: string;     only?: boolean;     arch?: 'amd64' \| 'arm64';     ssh?: {         user?: string;         port?: number;     };     service?: string; }` | No | Optional separate worker host and private service endpoints. |
 | `agentRuntime` | `{     host: string;     privateAddress?: string;     arch?: 'amd64' \| 'arm64';     port?: number;     ssh?: {         user?: string;         port?: number;     };     service?: string;     runtimeDirectory?: string;     tlsDirectory?: string; }` | No | Optional separate agent-runtime host, port and reviewed network bindings. |
 
 ### Returns
@@ -3688,6 +3746,11 @@ Required host-selected worker address used for private application routing.
 Required host-selected HTTP(S) Kratos administrator URL for the worker; host network policy must keep administration private.
 
 
+#### `worker.only`
+
+Deploy the API only on the worker, with edge accessories kept on the main host.
+
+
 #### `worker.arch`
 
 Worker image architecture; defaults to the main deployment architecture.
@@ -3710,7 +3773,7 @@ Role SSH port, integer 1–65535; defaults to the selected main SSH port.
 
 #### `worker.service`
 
-Worker Kamal service name; defaults to appName-worker.
+Worker Kamal service name. Defaults to the backend service in worker-only mode and appName-worker in split mode.
 
 
 #### `agentRuntime`
@@ -4337,6 +4400,7 @@ interface OciAdbInfraJson {
         vcnCidr?: string;
         publicSubnetCidr?: string;
         privateSubnetCidr?: string;
+        workerApi?: OciWorkerApiIngress;
         protect?: boolean;
     };
     compute?: {
@@ -4389,7 +4453,7 @@ interface OciAdbInfraJson {
 | `availabilityDomain` | `string` | Yes | Reviewed OCI availability domain for Compute resources. |
 | `sshCidr` | `string` | Yes | Explicit restricted IPv4 CIDR allowed for SSH ingress; `/0` is rejected. |
 | `objectStorageNamespace` | `string` | No | OCI Object Storage namespace; required when storage is enabled. |
-| `network` | `{     logicalName?: string;     vcnCidr?: string;     publicSubnetCidr?: string;     privateSubnetCidr?: string;     protect?: boolean; }` | No | Two-subnet VCN configuration; omitted uses standard `10.0.0.0/16` defaults. |
+| `network` | `{     logicalName?: string;     vcnCidr?: string;     publicSubnetCidr?: string;     privateSubnetCidr?: string;     workerApi?: OciWorkerApiIngress;     protect?: boolean; }` | No | Two-subnet VCN configuration; omitted uses standard `10.0.0.0/16` defaults. |
 | `compute` | `{     edge?: ComputeNodeJson \| false;     worker?: ComputeNodeJson \| false;     ai?: ComputeNodeJson \| false; }` | No | Compute nodes; omitted or `false` nodes are skipped without creating resources. |
 | `database` | `{     enabled?: boolean;     name: string;     version?: string;     logicalName?: string;     protect?: boolean;     ignoreChanges?: string[]; } \| false` | No | Autonomous Database declaration; omitted or `false` skips database provisioning. |
 | `bastion` | `{     enabled?: boolean;     logicalName?: string;     clientCidrBlockAllowLists?: string[];     maxSessionTtlInSeconds?: number;     protect?: boolean; } \| false` | No | OCI Bastion declaration; omitted or `false` skips Bastion provisioning. |
@@ -4455,6 +4519,11 @@ Optional public subnet CIDR block; defaults to `10.0.0.0/24`.
 #### `network.privateSubnetCidr`
 
 Optional private subnet CIDR block; defaults to `10.0.1.0/24`.
+
+
+#### `network.workerApi`
+
+Optional API binding for a separate worker. Requires both edge and worker compute.
 
 
 #### `network.protect`
@@ -4651,6 +4720,7 @@ interface OciAdbPresetArgs {
     objectStorageNamespace: pulumi.Input<string>;
     workerShape?: pulumi.Input<string>;
     workerShapeConfig?: oci.core.InstanceArgs['shapeConfig'];
+    workerApi?: OciWorkerApiIngress;
 }
 ```
 
@@ -4670,6 +4740,7 @@ interface OciAdbPresetArgs {
 | `objectStorageNamespace` | `pulumi.Input<string>` | Yes | OCI Object Storage namespace selected by the host. |
 | `workerShape` | `pulumi.Input<string>` | No | Optional worker shape; defaults to VM.Standard.A1.Flex. |
 | `workerShapeConfig` | `oci.core.InstanceArgs['shapeConfig']` | No | Optional worker resources; defaults to 2 OCPUs and 12 GiB memory. |
+| `workerApi` | `OciWorkerApiIngress` | No | Explicit edge-to-worker API binding for a split deployment. |
 
 ### Returns
 
@@ -4739,6 +4810,11 @@ Optional worker shape; defaults to VM.Standard.A1.Flex.
 #### `workerShapeConfig`
 
 Optional worker resources; defaults to 2 OCPUs and 12 GiB memory.
+
+
+#### `workerApi`
+
+Explicit edge-to-worker API binding for a split deployment.
 
 
 
@@ -5780,6 +5856,7 @@ interface OciPrivateNetworkArgs {
     vcnDnsLabel?: pulumi.Input<string>;
     publicIngress?: oci.core.SecurityListArgs['ingressSecurityRules'];
     privateIngress?: oci.core.SecurityListArgs['ingressSecurityRules'];
+    workerApi?: OciWorkerApiIngress;
     serviceNetwork?: pulumi.Input<OciServiceNetwork>;
     resources?: OciNetworkCustomizations;
 }
@@ -5797,6 +5874,7 @@ interface OciPrivateNetworkArgs {
 | `vcnDnsLabel` | `pulumi.Input<string>` | No | Optional DNS label used by the VCN declaration. |
 | `publicIngress` | `oci.core.SecurityListArgs['ingressSecurityRules']` | No | Explicit ingress rules attached to the public subnet security list. |
 | `privateIngress` | `oci.core.SecurityListArgs['ingressSecurityRules']` | No | Explicit ingress rules attached to the private subnet security list. |
+| `workerApi` | `OciWorkerApiIngress` | No | When the API runs on a separate worker, append its single-edge ingress rule. |
 | `serviceNetwork` | `pulumi.Input<OciServiceNetwork>` | No | Optional reviewed Oracle service-network ID/CIDR pair; omission means no implicit provider lookup or service route. |
 | `resources` | `OciNetworkCustomizations` | No | Per-child shallow native overrides; review replaced nested arguments and resource options. |
 
@@ -5848,6 +5926,11 @@ Explicit ingress rules attached to the public subnet security list.
 #### `privateIngress`
 
 Explicit ingress rules attached to the private subnet security list.
+
+
+#### `workerApi`
+
+When the API runs on a separate worker, append its single-edge ingress rule.
 
 
 #### `serviceNetwork`
@@ -6205,6 +6288,55 @@ False by default; true preserves supplied base64 bytes without encoding them aga
 #### `secret`
 
 Shallow native secret arguments applied last; overridden secretContent retains its supplied shape and is always wrapped as a Pulumi secret.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-OciWorkerApiIngress"></a>
+
+## [INTERFACE] `OciWorkerApiIngress`
+
+Worker API ingress for a split-host deployment.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb/infra`.
+
+### Signature
+
+```typescript
+interface OciWorkerApiIngress {
+    edgeIp: string;
+    port: number;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `edgeIp` | `string` | Yes | IPv4 address of the edge host, without a prefix. |
+| `port` | `number` | Yes | TCP port bound by the API on the worker. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[createOciWorkerApiIngressRule](#api-createOciWorkerApiIngressRule) for a binding example.
+
+### Public members
+
+#### `edgeIp`
+
+IPv4 address of the edge host, without a prefix.
+
+
+#### `port`
+
+TCP port bound by the API on the worker.
 
 
 
@@ -11015,6 +11147,7 @@ interface ResolvedKamalWorker {
     host: string;
     privateAddress: string;
     kratosAdminUrl: string;
+    only?: true;
     arch: 'amd64' | 'arm64';
     ssh: {
         user: string;
@@ -11031,6 +11164,7 @@ interface ResolvedKamalWorker {
 | `host` | `string` | Yes | Reviewed SSH host or alias used for worker deployment. |
 | `privateAddress` | `string` | Yes | Host-selected private worker address used by other application components. |
 | `kratosAdminUrl` | `string` | Yes | Trusted private Kratos administration endpoint; never a browser-selected URL. |
+| `only` | `true` | No | Explicitly use the worker as the only API deployment. |
 | `arch` | `'amd64' \| 'arm64'` | Yes | Validated worker architecture. |
 | `ssh` | `{     user: string;     port: number; }` | Yes | Resolved worker SSH user and port. |
 | `service` | `string` | Yes | Resolved unique worker service name. |
@@ -11058,6 +11192,11 @@ Host-selected private worker address used by other application components.
 #### `kratosAdminUrl`
 
 Trusted private Kratos administration endpoint; never a browser-selected URL.
+
+
+#### `only`
+
+Explicitly use the worker as the only API deployment.
 
 
 #### `arch`
@@ -11112,6 +11251,7 @@ interface ResolvedOciAdbInfraJson {
         vcnCidr: string;
         publicSubnetCidr: string;
         privateSubnetCidr: string;
+        workerApi?: OciWorkerApiIngress;
         protect: boolean;
     };
     compute: {
@@ -11160,7 +11300,7 @@ interface ResolvedOciAdbInfraJson {
 | `availabilityDomain` | `string` | Yes | Reviewed OCI availability domain. |
 | `sshCidr` | `string` | Yes | Restricted IPv4 SSH CIDR. |
 | `objectStorageNamespace` | `string` | No | Optional OCI Object Storage namespace. |
-| `network` | `{     logicalName: string;     vcnCidr: string;     publicSubnetCidr: string;     privateSubnetCidr: string;     protect: boolean; }` | Yes | Resolved two-subnet VCN settings. |
+| `network` | `{     logicalName: string;     vcnCidr: string;     publicSubnetCidr: string;     privateSubnetCidr: string;     workerApi?: OciWorkerApiIngress;     protect: boolean; }` | Yes | Resolved two-subnet VCN settings. |
 | `compute` | `{     edge?: ResolvedComputeNode;     worker?: ResolvedComputeNode;     ai?: ResolvedComputeNode; }` | Yes | Resolved Compute node settings by role. |
 | `database` | `{     name: string;     version: string;     logicalName: string;     protect: boolean;     ignoreChanges: string[]; }` | No | Resolved Autonomous Database settings if enabled. |
 | `bastion` | `{     logicalName: string;     clientCidrBlockAllowLists: string[];     maxSessionTtlInSeconds: number;     protect: boolean; }` | No | Resolved Bastion settings if enabled. |
@@ -11227,6 +11367,11 @@ Public subnet CIDR block.
 #### `network.privateSubnetCidr`
 
 Private subnet CIDR block.
+
+
+#### `network.workerApi`
+
+Explicit edge-to-worker API binding, when selected.
 
 
 #### `network.protect`

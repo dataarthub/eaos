@@ -15,6 +15,7 @@ import {
   ociComputeProfiles,
   selectOciAdbConnectionString,
 } from './infra'
+import { createOciWorkerApiIngressRule, type OciWorkerApiIngress } from './infra'
 
 /**
  * Declarative non-secret configuration for a single OCI Compute instance in `infra.json`.
@@ -64,6 +65,8 @@ export interface OciAdbInfraJson {
     publicSubnetCidr?: string
     /** Optional private subnet CIDR block; defaults to `10.0.1.0/24`. */
     privateSubnetCidr?: string
+    /** Optional API binding for a separate worker. Requires both edge and worker compute. */
+    workerApi?: OciWorkerApiIngress
     /** Optional Pulumi deletion protection flag. */
     protect?: boolean
   }
@@ -197,6 +200,8 @@ export interface ResolvedOciAdbInfraJson {
     publicSubnetCidr: string
     /** Private subnet CIDR block. */
     privateSubnetCidr: string
+    /** Explicit edge-to-worker API binding, when selected. */
+    workerApi?: OciWorkerApiIngress
     /** Pulumi deletion protection flag. */
     protect: boolean
   }
@@ -400,6 +405,11 @@ export function resolveOciAdbInfraJson(raw: OciAdbInfraJson): ResolvedOciAdbInfr
   const edge = resolveComputeNode(raw.appName, 'edge', raw.compute?.edge)
   const worker = resolveComputeNode(raw.appName, 'worker', raw.compute?.worker)
   const ai = resolveComputeNode(raw.appName, 'ai', raw.compute?.ai)
+  const workerApi = raw.network?.workerApi
+  if (workerApi !== undefined) {
+    if (!edge || !worker) throw new Error('OCI worker API: configure both edge and worker compute')
+    createOciWorkerApiIngressRule(workerApi)
+  }
   if (!edge) skipped.push('compute.edge')
   if (!worker) skipped.push('compute.worker')
   if (!ai) skipped.push('compute.ai')
@@ -477,6 +487,7 @@ export function resolveOciAdbInfraJson(raw: OciAdbInfraJson): ResolvedOciAdbInfr
       publicSubnetCidr: raw.network?.publicSubnetCidr ?? '10.0.0.0/24',
       privateSubnetCidr: raw.network?.privateSubnetCidr ?? '10.0.1.0/24',
       protect: raw.network?.protect ?? false,
+      ...(workerApi && { workerApi }),
     },
     compute: { edge, worker, ai },
     database,
@@ -526,9 +537,8 @@ export function createOciAdbStackFromConfig(raw: OciAdbInfraJson, options: OciAd
         { protocol: '6', source: resolved.sshCidr, sourceType: 'CIDR_BLOCK', tcpOptions: { min: 22, max: 22 } },
         ...[4433, 4434].map(port => ({ protocol: '6', source: resolved.network.privateSubnetCidr, sourceType: 'CIDR_BLOCK', tcpOptions: { min: port, max: port } })),
       ],
-      privateIngress: [
-        ...[22, 3000].map(port => ({ protocol: '6', source: resolved.network.publicSubnetCidr, sourceType: 'CIDR_BLOCK', tcpOptions: { min: port, max: port } })),
-      ],
+      privateIngress: [{ protocol: '6', source: resolved.network.publicSubnetCidr, sourceType: 'CIDR_BLOCK', tcpOptions: { min: 22, max: 22 } }],
+      workerApi: resolved.network.workerApi,
     },
     resolved.network.protect ? { ...baseOpts, protect: true } : baseOpts,
   )

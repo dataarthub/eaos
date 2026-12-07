@@ -279,6 +279,10 @@ runtime?: PlatformRuntimeConfig } {
   const defaults = { nginx: 'nginx:1.30-alpine', kratos: 'oryd/kratos:v26.2.0', postgres: 'postgres:16-alpine' }
   const resolvedImages = Object.fromEntries(Object.entries({ ...defaults, ...images }).map(([key, value]) => [key, image(value)])) as ResolvedDeployment['images']
   if (!resolvedImages.backend || !resolvedImages.frontend) fail('backend and frontend images are required')
+  if (kamal?.worker?.only) {
+    if (target !== 'kamal') fail('worker-only requires deployment target kamal')
+    resolvedImages.worker ??= resolvedImages.backend
+  }
   if ((kamal && ((kamal.worker && !resolvedImages.worker) || (!kamal.worker && resolvedImages.worker))) || (!kamal && resolvedImages.worker)) fail('worker image and kamal.worker must be configured together')
   if ((kamal?.agentRuntime && !resolvedImages.agentRuntime) || (!kamal?.agentRuntime && resolvedImages.agentRuntime)) fail('agent runtime image and kamal.agentRuntime must be configured together')
   const database = deployment.database === undefined ? { volumeName: `${config.appName}-kratos-data`, external: false } : record(deployment.database, ['volumeName', 'external'], 'database')
