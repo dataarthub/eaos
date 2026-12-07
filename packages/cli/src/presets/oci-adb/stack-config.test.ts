@@ -114,6 +114,8 @@ test('createOciAdbStackFromConfig skips omitted components and creates only enab
   expect(names).not.toContain('demo-worker')
   expect(names).not.toContain('demo-bastion')
   expect(names).not.toContain('demo-nlb')
+  const securityList = created.find(resource => resource.name === 'demo-private-security-list')
+  expect(securityList?.inputs.ingressSecurityRules.map((rule: { tcpOptions: { min: number } }) => rule.tcpOptions.min)).toEqual([22])
 })
 
 test('createOciAdbStackFromConfig supports opt-in worker/bastion/NLB, disables vault/storage/database cleanly, and honors custom logical names', async () => {
@@ -124,6 +126,7 @@ test('createOciAdbStackFromConfig supports opt-in worker/bastion/NLB, disables v
         edge: { imageId: 'ocid1.image.oc1..edge', logicalName: 'custom-edge' },
         worker: { imageId: 'ocid1.image.oc1..worker', logicalName: 'custom-worker' },
       },
+      network: { workerApi: { edgeIp: '10.0.1.31', port: 8080 } },
       database: false,
       vault: false,
       storage: false,
@@ -149,6 +152,11 @@ test('createOciAdbStackFromConfig supports opt-in worker/bastion/NLB, disables v
   expect(names).not.toContain('demo-db')
   expect(names).not.toContain('demo-vault')
   expect(names).not.toContain('demo-objects')
+  const securityList = created.find(resource => resource.name === 'demo-private-security-list')
+  expect(securityList?.inputs.ingressSecurityRules).toHaveLength(2)
+  expect(securityList?.inputs.ingressSecurityRules[1]).toMatchObject({
+    source: '10.0.1.31/32', tcpOptions: { min: 8080, max: 8080 },
+  })
 })
 
 test('planInfraJsonSyncFromState reflects direct OCI non-secret drift into infra.json without touching secrets', () => {

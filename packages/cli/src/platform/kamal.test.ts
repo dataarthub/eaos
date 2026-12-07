@@ -26,6 +26,8 @@ test('Kamal uses the shared aliases/env/configs and separates frontend, accessor
   const ops = JSON.parse(files['kamal-operations.json'])
   expect(files['compose.yml']).toBeUndefined()
   expect(backend.image).toBe('team/api')
+  expect(backend.ssh).toEqual({ user: 'root', port: 22 })
+  expect(backend.builder.arch).toBe('amd64')
   expect(backend.registry).toEqual({ server: 'registry.example.com', username: ['KAMAL_REGISTRY_USERNAME'], password: ['KAMAL_REGISTRY_PASSWORD'] })
   expect(backend.servers.web).toEqual({ hosts: ['example-app'], proxy: false, options: { 'network-alias': 'hono-server' } })
   expect(frontend.servers.web.options['network-alias']).toBe('frontend')
@@ -96,6 +98,32 @@ test('split worker placement generates a worker config and pins the edge-to-work
   expect(ops.updates.worker).toContain('.eaos/generated/platform/kamal-worker.yml')
   expect(ops.updates.workerReplacement.stopBeforeDeploy).toContain('stop')
   expect(ops.updates.workerReplacement.temporaryUnavailability).toBe(true)
+})
+
+test('worker-only Kamal uses the edge service name for accessories without deploying an edge API', () => {
+  const manifest = input()
+  manifest.deployment.kamal = {
+    host: 'edge-host',
+    worker: { host: 'worker-host', privateAddress: '10.0.1.20', kratosAdminUrl: 'http://10.0.1.21:4434', only: true },
+  }
+  const files = render(manifest)
+  const edge = JSON.parse(files['kamal-backend.yml'])
+  const worker = JSON.parse(files['kamal-worker.yml'])
+  const operations = JSON.parse(files['kamal-operations.json'])
+  expect(edge.service).toBe('sample-backend')
+  expect(edge.servers).toBeUndefined()
+  expect(edge.builder).toEqual({ arch: 'amd64' })
+  expect(edge.accessories.kratos.host).toBe('edge-host')
+  expect(worker.service).toBe('sample-backend')
+  expect(worker.env.clear.EAOS_RUNTIME_ROLE).toBe('application-worker')
+  expect(worker['x-eaos-image'].reference).toBe(manifest.deployment.images.backend)
+  expect(worker.servers.web.hosts).toEqual(['worker-host'])
+  expect(files['nginx/nginx.conf']).toContain('http://10.0.1.20:3000')
+  expect(operations.firstInstall.map((step: { action: string }) => step.action)).not.toContain('deploy-backend')
+  expect(operations.updates.backend).toBeUndefined()
+  expect(operations.updates.worker).toBeDefined()
+  manifest.deployment.target = 'both'
+  expect(() => render(manifest)).toThrow('worker-only requires deployment target kamal')
 })
 
 test('worker and agent inherit the resolved main SSH default and explicit overrides remain authoritative', () => {
@@ -243,6 +271,7 @@ test('renderOperationsKamalConfig applies defaults and rejects secret-like keys 
   expect(backend.deploy_timeout).toBe(300)
   expect(backend.servers.web.options.memory).toBe('256m')
   expect(backend.ssh).toEqual({ user: 'ubuntu', port: 22 })
+  expect(backend.registry).toEqual({ server: 'kix.ocir.io', username: ['KAMAL_REGISTRY_USERNAME'], password: ['KAMAL_REGISTRY_PASSWORD'] })
 
   const frontend = renderOperationsKamalConfig('frontend', {
     service: 'acme-backend',
