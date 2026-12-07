@@ -3,6 +3,15 @@ import { dirname, resolve } from 'node:path'
 import type { ResolvedPlatformConfig } from '@alneas/eaos-core/platform/config'
 import type { ServiceDefinition } from './render'
 
+const kamalDefaults = {
+  sshPort: 22,
+  arch: 'amd64',
+  registry: {
+    usernameSecret: 'KAMAL_REGISTRY_USERNAME',
+    passwordSecret: 'KAMAL_REGISTRY_PASSWORD',
+  },
+} as const
+
 /**
  * Explicit SSH host, role, registry and runtime-file inputs for Kamal configuration.
  * @see {@link resolveKamal} for the canonical usage example and runtime requirements.
@@ -70,6 +79,8 @@ export interface KamalDeployment {
     privateAddress: string
     /** Required host-selected HTTP(S) Kratos administrator URL for the worker; host network policy must keep administration private. */
     kratosAdminUrl: string
+    /** Deploy the API only on the worker, with edge accessories kept on the main host. */
+    only?: boolean
     /** Worker image architecture; defaults to the main deployment architecture. */
     arch?: 'amd64' | 'arm64'
     /** Trusted per-role SSH overrides; omitted fields inherit the resolved main SSH user and port. */
@@ -78,7 +89,7 @@ export interface KamalDeployment {
     user?: string;
     /** Role SSH port, integer 1–65535; defaults to the selected main SSH port. */
     port?: number }
-    /** Worker Kamal service name; defaults to appName-worker. */
+    /** Worker Kamal service name. Defaults to the backend service in worker-only mode and appName-worker in split mode. */
     service?: string
   }
       /**
@@ -127,6 +138,9 @@ export interface ResolvedKamalWorker {
    * Trusted private Kratos administration endpoint; never a browser-selected URL.
    */
   kratosAdminUrl: string
+
+  /** Explicitly use the worker as the only API deployment. */
+  only?: true
   
     /**
    * Validated worker architecture.
@@ -271,10 +285,10 @@ export function resolveKamal(value: unknown, config: ResolvedPlatformConfig): Re
   const registry = input.registry === undefined ? {} : object(input.registry, ['usernameSecret', 'passwordSecret'])
   const runtime = input.runtimeFiles === undefined ? {} : object(input.runtimeFiles, ['kratosConfig', 'databasePassword', 'tlsDirectory'])
   const choose = (value: unknown, fallback: unknown) => value === undefined ? fallback : value
-  const port = choose(ssh.port, 22)
+  const port = choose(ssh.port, kamalDefaults.sshPort)
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) fail('invalid kamal SSH port')
   const user = text(choose(ssh.user, 'root'), /^[a-z_][a-z0-9_-]{0,31}$/, 'SSH user')
-  const arch = choose(input.arch, 'amd64')
+  const arch = choose(input.arch, kamalDefaults.arch)
   if (arch !== 'amd64' && arch !== 'arm64') fail('invalid kamal architecture')
   const root = path(choose(input.runtimeDirectory, `/etc/eaos/${config.appName}`))
   const edgeHost = text(input.host, /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/, 'host or SSH alias')
@@ -288,7 +302,8 @@ export function resolveKamal(value: unknown, config: ResolvedPlatformConfig): Re
   if (paths.some(value => overlaps(value, `${root}/migration`)) || paths.some((value, i) => paths.slice(i + 1).some(other => overlaps(value, other)))) fail('Kamal runtime paths must not overlap each other or migration uploads')
   let worker: ResolvedKamalWorker | undefined
   if (input.worker !== undefined) {
-    const workerInput = object(input.worker, ['host', 'privateAddress', 'kratosAdminUrl', 'arch', 'ssh', 'service'])
+    const workerInput = object(input.worker, ['host', 'privateAddress', 'kratosAdminUrl', 'arch', 'ssh', 'service', 'only'])
+    if (workerInput.only !== undefined && typeof workerInput.only !== 'boolean') fail('invalid worker-only setting')
     const workerSsh = workerInput.ssh === undefined ? {} : object(workerInput.ssh, ['user', 'port'])
     const workerPort = choose(workerSsh.port, port)
     if (typeof workerPort !== 'number' || !Number.isInteger(workerPort) || workerPort < 1 || workerPort > 65535) fail('invalid worker SSH port')
@@ -300,9 +315,10 @@ export function resolveKamal(value: unknown, config: ResolvedPlatformConfig): Re
       host: text(workerInput.host, /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/, 'worker host or SSH alias'),
       privateAddress: address,
       kratosAdminUrl: adminUrl,
+      ...(workerInput.only === true ? { only: true as const } : {}),
       arch: workerArch,
       ssh: { user: text(choose(workerSsh.user, user), /^[a-z_][a-z0-9_-]{0,31}$/, 'worker SSH user'), port: workerPort },
-      service: name(workerInput.service, `${config.appName}-worker`),
+      service: name(workerInput.service, workerInput.only === true ? services.backend : `${config.appName}-worker`),
     }
     if (worker.host === edgeHost) fail('worker host must differ from the edge host')
   }
@@ -335,7 +351,7 @@ export function resolveKamal(value: unknown, config: ResolvedPlatformConfig): Re
   return {
     host: edgeHost, arch,
     ssh: { user, port }, services,
-    registry: { usernameSecret: secret(registry.usernameSecret, 'KAMAL_REGISTRY_USERNAME'), passwordSecret: secret(registry.passwordSecret, 'KAMAL_REGISTRY_PASSWORD') },
+    registry: { usernameSecret: secret(registry.usernameSecret, kamalDefaults.registry.usernameSecret), passwordSecret: secret(registry.passwordSecret, kamalDefaults.registry.passwordSecret) },
     runtimeDirectory: root,
     runtimeFiles,
     worker,
@@ -412,7 +428,7 @@ external: boolean }, workerImageValue?: string, agentImageValue?: string): Recor
     const first = accessory.image.split('/')[0]
     if (accessory.image.includes('/') && /[.:]/.test(first) && first !== 'docker.io') fail('Kamal accessories currently require public Docker Hub images')
   }
-  const names = [settings.services.backend, settings.services.frontend, ...(settings.worker ? [settings.worker.service] : []), ...(settings.agentRuntime ? [settings.agentRuntime.service] : []), ...Object.keys(accessories).map(name => `${settings.services.backend}-${name}`)]
+  const names = [...(!settings.worker?.only ? [settings.services.backend] : []), settings.services.frontend, ...(settings.worker ? [settings.worker.service] : []), ...(settings.agentRuntime ? [settings.agentRuntime.service] : []), ...Object.keys(accessories).map(name => `${settings.services.backend}-${name}`)]
   if (new Set(names).size !== names.length) fail('Kamal service/container names collide')
   const application = (service: ServiceDefinition, name: string, image: ReturnType<typeof appImage>, placement: { host: string; arch: 'amd64' | 'arm64'; ssh: { user: string; port: number } } = settings, environment: Record<string, string> | undefined = service.environment) => ({
     minimum_version: '2.12.0', service: name, image: image.image, registry,
@@ -431,12 +447,16 @@ external: boolean }, workerImageValue?: string, agentImageValue?: string): Recor
     ...migrationFiles.flatMap(file => ['--mount', `type=bind,source=${file.remote},target=${file.target},readonly`]),
     ...(migration.runtimeFiles || []).flatMap(file => ['--mount', `type=bind,source=${runtime[file.binding]},target=${file.target},readonly`]),
     migration.image, ...(migration.command || [])]
+  const edge = settings.worker?.only
+    ? { minimum_version: '2.12.0', service: settings.services.backend, image: backendImage.image, registry,
+        ssh: settings.ssh, builder: { arch: settings.arch } }
+    : application(backend, settings.services.backend, backendImage)
   const files: Record<string, string> = {
-    'kamal-backend.yml': serialize({ ...application(backend, settings.services.backend, backendImage), accessories }),
+    'kamal-backend.yml': serialize({ ...edge, accessories }),
     'kamal-frontend.yml': serialize(application(frontend, settings.services.frontend, frontendImage)),
   }
   if (settings.worker && workerImage) {
-    files['kamal-worker.yml'] = serialize(application(backend, settings.worker.service, workerImage, settings.worker, { ...(backend.environment || {}), KRATOS_ADMIN_URL: settings.worker.kratosAdminUrl, KRATOS_PUBLIC_URL: new URL(settings.worker.kratosAdminUrl).origin.replace(/:\d+$/, ':' + config.services.kratos.port) }))
+    files['kamal-worker.yml'] = serialize(application(backend, settings.worker.service, workerImage, settings.worker, { ...(backend.environment || {}), ...(settings.worker.only ? { EAOS_RUNTIME_ROLE: 'application-worker' } : {}), KRATOS_ADMIN_URL: settings.worker.kratosAdminUrl, KRATOS_PUBLIC_URL: new URL(settings.worker.kratosAdminUrl).origin.replace(/:\d+$/, ':' + config.services.kratos.port) }))
   }
   if (settings.agentRuntime && agentImage) {
     const agent = settings.agentRuntime
@@ -488,13 +508,13 @@ external: boolean }, workerImageValue?: string, agentImageValue?: string): Recor
         { action: 'migrate-after-review', onHostArgv: dockerMigration, requiresBackup: true },
         { action: 'boot-kratos', localArgv: kamal(backendPath, 'accessory', 'boot', config.services.kratos.name) },
         ...(settings.worker && workerImage ? [{ action: 'deploy-worker', localArgv: kamal(workerPath, 'deploy', '--skip-push', '--version', workerImage.tag), targetHost: settings.worker.host, ssh: settings.worker.ssh }] : []),
-        { action: 'deploy-backend', localArgv: kamal(backendPath, 'deploy', '--skip-push', '--version', backendImage.tag) },
+        ...(!settings.worker?.only ? [{ action: 'deploy-backend', localArgv: kamal(backendPath, 'deploy', '--skip-push', '--version', backendImage.tag) }] : []),
         { action: 'deploy-frontend', localArgv: kamal(frontendPath, 'deploy', '--skip-push', '--version', frontendImage.tag) },
         ...(settings.agentRuntime && agentImage ? [{ action: 'deploy-agent-runtime', localArgv: kamal(`${prefix}/kamal-agent-runtime.yml`, 'deploy', '--skip-push', '--version', agentImage.tag), targetHost: settings.agentRuntime.host, ssh: settings.agentRuntime.ssh }] : []),
         { action: 'boot-nginx', localArgv: kamal(backendPath, 'accessory', 'boot', 'nginx') },
       ],
       updates: { note: 'Choose only the changed service. Accessory reboot stops and replaces its container; never treat this list as a batch command. Database image/schema updates require a separate migration plan. A non-proxy role bound to a fixed host port must stop its previous container before replacement and restore that reviewed version on failure.',
-        backend: kamal(backendPath, 'deploy', '--skip-push', '--version', backendImage.tag),
+        ...(!settings.worker?.only ? { backend: kamal(backendPath, 'deploy', '--skip-push', '--version', backendImage.tag) } : {}),
         ...(settings.worker && workerImage ? { worker: kamal(workerPath, 'deploy', '--skip-push', '--version', workerImage.tag),
           workerReplacement: { stopBeforeDeploy: kamal(workerPath, 'app', 'stop'), temporaryUnavailability: true, rollbackOnFailure: ['kamal', 'rollback', '<previous-reviewed-version>', '--config-file', workerPath, '--skip-hooks'] } } : {}),
         frontend: kamal(frontendPath, 'deploy', '--skip-push', '--version', frontendImage.tag),
@@ -707,12 +727,12 @@ export function renderOperationsKamalConfig(
 
   const registry = {
     server: deployment.registry,
-    username: [deployment.registrySecrets?.username ?? 'KAMAL_REGISTRY_USERNAME'],
-    password: [deployment.registrySecrets?.password ?? 'KAMAL_REGISTRY_PASSWORD'],
+    username: [deployment.registrySecrets?.username ?? kamalDefaults.registry.usernameSecret],
+    password: [deployment.registrySecrets?.password ?? kamalDefaults.registry.passwordSecret],
   }
   const sshBase = {
     user: deployment.sshUser ?? 'ubuntu',
-    port: deployment.sshPort ?? 22,
+    port: deployment.sshPort ?? kamalDefaults.sshPort,
   }
 
   if (role === 'frontend') {
@@ -740,7 +760,7 @@ export function renderOperationsKamalConfig(
         local: true,
         dockerfile: f.builder?.dockerfile ?? 'web/Dockerfile',
         context: f.builder?.context ?? 'web',
-        arch: f.builder?.arch ?? ['amd64'],
+        arch: f.builder?.arch ?? [kamalDefaults.arch],
       },
       ssh: sshBase,
     }
@@ -775,7 +795,7 @@ export function renderOperationsKamalConfig(
       local: true,
       dockerfile: 'Dockerfile',
       context: resolve(root, options.buildContext ?? '.eaos/deployments/current'),
-      arch: deployment.arch ?? ['amd64'],
+      arch: deployment.arch ?? [kamalDefaults.arch],
     },
     ssh: {
       ...sshBase,
@@ -887,8 +907,8 @@ export function renderOperationsBoilerplate(options: OperationsBoilerplateOption
     '# Generated boilerplate: resolve credentials at deploy time without committing plaintext secrets.',
     '# Expects non-secret host metadata in platform.operations.json and secret lookup via BWS or Keychain.',
     `export BWS_SECRET_PREFIX="\${BWS_SECRET_PREFIX:-${secretPrefix}}"`,
-    'KAMAL_REGISTRY_USERNAME=${KAMAL_REGISTRY_USERNAME:-}',
-    'KAMAL_REGISTRY_PASSWORD=${KAMAL_REGISTRY_PASSWORD:-}',
+    `${kamalDefaults.registry.usernameSecret}=\${${kamalDefaults.registry.usernameSecret}:-}`,
+    `${kamalDefaults.registry.passwordSecret}=\${${kamalDefaults.registry.passwordSecret}:-}`,
     'DATABASE_URL=${DATABASE_URL:-}',
     '',
   ].join('\n')

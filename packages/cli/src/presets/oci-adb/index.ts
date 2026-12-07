@@ -19,7 +19,7 @@ export {
 } from './stack-config'
 import * as pulumi from '@pulumi/pulumi'
 import * as oci from '@pulumi/oci'
-import { createOciPrivateNetwork, createOciCompute, createOciAutonomousDatabase, createOciVault, createOciVaultKey, selectOciAdbConnectionString, lookupOciAllServicesNetwork, ociComputeProfiles } from './infra'
+import { type OciWorkerApiIngress, createOciPrivateNetwork, createOciCompute, createOciAutonomousDatabase, createOciVault, createOciVaultKey, selectOciAdbConnectionString, lookupOciAllServicesNetwork, ociComputeProfiles } from './infra'
 
 /**
  * Explicit host inputs for declaring the OCI edge/worker, database and storage preset.
@@ -84,6 +84,9 @@ export interface OciAdbPresetArgs {
    * Optional worker resources; defaults to 2 OCPUs and 12 GiB memory.
    */
   workerShapeConfig?: oci.core.InstanceArgs['shapeConfig']
+
+  /** Explicit edge-to-worker API binding for a split deployment. */
+  workerApi?: OciWorkerApiIngress
 }
 /**
  * Declare the OCI edge/worker network, ADB, private object storage and KMS resources for a trusted host stack.
@@ -111,9 +114,8 @@ export function createOciAdbPreset(name: string, args: OciAdbPresetArgs, options
       // Private host calls: never expose the Kratos admin endpoint on the Internet.
       ...[4433, 4434].map(port => ({ protocol: '6', source: '10.0.1.0/24', sourceType: 'CIDR_BLOCK', tcpOptions: { min: port, max: port } })),
     ],
-    privateIngress: [
-      ...[22, 3000].map(port => ({ protocol: '6', source: '10.0.0.0/24', sourceType: 'CIDR_BLOCK', tcpOptions: { min: port, max: port } })),
-    ],
+    privateIngress: [{ protocol: '6', source: '10.0.0.0/24', sourceType: 'CIDR_BLOCK', tcpOptions: { min: 22, max: 22 } }],
+    workerApi: args.workerApi,
   }, options)
   const common = { compartmentId: args.compartmentId, availabilityDomain: args.availabilityDomain, sshAuthorizedKeys: args.sshAuthorizedKeys }
   const edge = createOciCompute(`${name}-edge`, { ...common, subnetId: network.publicSubnet.id, imageId: args.edgeImageId,
