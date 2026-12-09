@@ -2,7 +2,8 @@ import { test, expect } from 'bun:test'
 import { mkdtemp, writeFile, chmod, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { deployPlatformImage } from './deploy'
+import { deployPlatformImage, verifyPlatformLifecycleRelease } from './deploy'
+import type { LifecycleInventory } from '@alneas/eaos-server/lifecycle-engine'
 
 test('fixed-port replacement restores the old container if HTTP health fails and releases the lock', async () => {
   const root = await mkdtemp(join(tmpdir(), 'eaos-deploy-test-'))
@@ -25,4 +26,24 @@ if command.startswith('for attempt'):sys.exit(1)
     expect(commands).toContain("docker start 'platform-web-old'")
     expect(commands.at(-1)).toBe('LOCK_RELEASE')
   } finally { await rm(root,{recursive:true,force:true}) }
+})
+
+test('deployment Lifecycle verification requires matching completed installations', async () => {
+  const inspect = async (installationStatus: LifecycleInventory['plugins'][number]['installationStatus'], releaseMatches: boolean | null) => {
+    const item: LifecycleInventory['plugins'][number] = {
+      pluginId: 'notes', backendId: 'shared', backendConfigured: true,
+      registeredVersion: '1.0.0', installedVersion: '1.0.0', installationStatus, releaseMatches, tenants: [],
+    }
+    return verifyPlatformLifecycleRelease({
+      list: async options => {
+        expect(options).toEqual({ backendId: 'shared' })
+        return { format: 1, revision: 1, frameworkVersion: '1.0.0', plugins: [item] }
+      },
+    }, 'shared')
+  }
+  await inspect('not-installed', null)
+  await inspect('installed', true)
+  for (const state of ['installed', 'installing', 'failed'] as const) {
+    await expect(inspect(state, false)).rejects.toThrow('Reconcile the ledger')
+  }
 })

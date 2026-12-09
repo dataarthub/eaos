@@ -37,15 +37,30 @@ Frontend、API/MCP、WorkerとOracleの役割を分け、追加DB・既存resour
 
 ```bash
 eaos preset:init
-cd pulumi
+cd infra/pulumi
 bun install
 pulumi stack init staging
 pulumi preview
 ```
 
+既存の `pulumi/` プロジェクトはその場所を使います。同期する場合はPlatformルートで `eaos preset:sync --infra pulumi/infra.json --pulumi-dir pulumi` を実行します。
+
 実compartment、availability domain、対応image、SSH CIDRと公開鍵、DB版、storage namespaceを生成されたPulumi schemaで設定します。DB passwordはPulumi secretとして扱います。初期化は編集済みソースを保持し、previewは実適用しません。
 
-テンプレートはedge、private ARM worker、NAT/service gateway、network ACL、保護したADB、非公開のversioned storageとVaultを定義します。IAM、DNS/TLSと既存resourceの採用はホストが所有します。`pulumi/custom.ts`で引数やresourceを追加でき、秘密outputをplatform JSONやreceiptへ保存しません。
+テンプレートはedge、private ARM worker、NAT/service gateway、network ACL、保護したADB、非公開のversioned storageとVaultを定義します。IAM、DNS/TLSと既存resourceの採用はホストが所有します。`infra/pulumi/custom.ts`で引数やresourceを追加でき、秘密outputをplatform JSONやreceiptへ保存しません。
+
+`deployment.nginx.apiBodyLimits` に `{ "path": "/api/plugins/cms/media/upload", "maxMiB": 10 }` を置くと、そのAPIだけアップロード上限を10 MiBにします。プロキシ設定には既定値を使います。
+
+### edgeに静的Webを配布する
+
+nginxは版付きの配布ディレクトリを読み取り専用でマウントし、`current` 以下を配信できます。通常のWebビルドを使い、マニフェストで指定したKamalのedgeへ既存のSSH経路で接続します。edgeにはPython 3と、SSHユーザーが所有する配布ディレクトリが必要です。
+
+```sh
+eaos platform:web-files publish v2 --directory web/dist --remote-root /home/ubuntu/.eaos/web-files --ssh-config .ssh/config
+eaos platform:web-files rollback v1 --remote-root /home/ubuntu/.eaos/web-files --ssh-config .ssh/config
+```
+
+edgeでアーカイブを照合し、`current` を一度に切り替えます。既存の版は上書きせず、ロールバック用に保持します。
 
 ### ホスト操作を接続する
 
@@ -63,6 +78,8 @@ eaos up --plan
 ```
 
 `--plan`はホスト操作コードをimportしません。実操作はlocal/shared環境lockを取得し、配布物・設定・ソース・lockfileのhashを確認してから進めます。bootstrapはインフラ、制御DB、認証と単回登録コード配信を行います。releaseは選択したLifecycleを導入・更新し、有効な機能のupgradeにはdrainを必須とします。Worker→Backend→Frontendを展開し、readinessと`X-EAOS-Release`を各画像版に照合します。操作自身が停止した有効状態だけを復元し、完了記録を追記します。新規tenantの自動有効化は行いません。
+
+通常のリリースはAPIとWebを対象にします。workerのみでAPIを稼働する構成では、workerとfrontendを配備し、edgeの付属サービスはそのまま稼働します。同じmanifestにARMエージェントを設定した場合、計画の `separateOperations` に表示されます。ARMの配備には生成済みのKamal設定を使い、個別に確認して実行します。
 
 ### Baselineとローカル実行を接続する
 

@@ -53,6 +53,7 @@ tags: ["api", "generated"]
 | `@alneas/eaos-cli/presets/oci-adb/infra/lookups` | Typed public export |
 | `@alneas/eaos-cli/platform/preset` | Typed public export |
 | `@alneas/eaos-cli/platform/operations` | Typed public export |
+| `@alneas/eaos-cli/presets/oci-adb/runtime-vault` | Typed public export |
 | `@alneas/eaos-cli/presets/oci-adb/template` | Typed public export |
 | `@alneas/eaos-cli/platform/deployment-assets` | Typed public export |
 
@@ -1484,6 +1485,63 @@ import { createOciVaultKey } from '@alneas/eaos-cli/presets/oci-adb/infra'
 export function defineHostResource(args: Parameters<typeof createOciVaultKey>[1], options?: Parameters<typeof createOciVaultKey>[2]) { return createOciVaultKey('example', args, options) }
 ```
 
+<a id="api-createOciVaultReader"></a>
+
+## [FUNCTION] `createOciVaultReader`
+
+Read text or JSON in the CURRENT version of a Vault secret using a host-supplied OCI client.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb/runtime-vault`.
+
+### Signature
+
+```typescript
+declare function createOciVaultReader(region: string, read: (request: {
+    secretId: string;
+    stage: 'CURRENT';
+}) => Promise<unknown>): {
+    text: (secretId: string) => Promise<string>;
+    json(secretId: string): Promise<Record<string, unknown>>;
+};
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `region` | `string` | Yes | OCI region to which secret references are restricted. |
+| `read` | `(request: {     secretId: string;     stage: 'CURRENT'; }) => Promise<unknown>` | Yes | Client callback returning the secret bundle content. Authentication is host-owned. |
+
+### Returns
+
+`{     text: (secretId: string) => Promise<string>;     json(secretId: string): Promise<Record<string, unknown>>; }`
+
+Readers that never include a secret value or reference in errors.
+
+### Errors and rejections
+
+If the region is invalid. Readers reject invalid references or missing and malformed content.
+
+### Public members
+
+#### `read.request.secretId`
+
+Region-validated OCI secret OCID.
+
+
+#### `read.request.stage`
+
+Fetch the current active secret version.
+
+
+
+### Example
+
+```typescript
+import { createOciVaultReader } from '@alneas/eaos-cli/presets/oci-adb/runtime-vault'
+export const bindVault = (read: Parameters<typeof createOciVaultReader>[1]) => createOciVaultReader('ap-tokyo-1', read)
+```
+
 <a id="api-createOciVaultSecret"></a>
 
 ## [FUNCTION] `createOciVaultSecret`
@@ -2400,6 +2458,15 @@ Imports: `@alneas/eaos-cli/platform`, `@alneas/eaos-cli/platform/operations`.
 
 ```typescript
 declare function executePlatformOperation(root: string, operation: 'release' | 'bootstrap', options?: PlatformOperationOptions, ports?: OperationPorts): Promise<{
+    stages: string[];
+    selectedPlugins: {
+        owner: string;
+        id: string;
+    }[];
+    requires: string;
+    separateOperations?: readonly [
+        "agent-runtime"
+    ] | undefined;
     mode: "plan-only";
     operation: "release" | "bootstrap";
     inputSha256: string;
@@ -2409,12 +2476,6 @@ declare function executePlatformOperation(root: string, operation: 'release' | '
         image: string;
         version: string;
     }[];
-    stages: string[];
-    selectedPlugins: {
-        owner: string;
-        id: string;
-    }[];
-    requires: string;
 } | {
     receipt: string;
     status: "succeeded";
@@ -2433,7 +2494,7 @@ declare function executePlatformOperation(root: string, operation: 'release' | '
 
 ### Returns
 
-`Promise<{     mode: "plan-only";     operation: "release" \| "bootstrap";     inputSha256: string;     preset: string \| undefined;     roles: {         role: "backend" \| "frontend" \| "worker";         image: string;         version: string;     }[];     stages: string[];     selectedPlugins: {         owner: string;         id: string;     }[];     requires: string; } \| {     receipt: string;     status: "succeeded";     id: string; }>`
+`Promise<{     stages: string[];     selectedPlugins: {         owner: string;         id: string;     }[];     requires: string;     separateOperations?: readonly [         "agent-runtime"     ] \| undefined;     mode: "plan-only";     operation: "release" \| "bootstrap";     inputSha256: string;     preset: string \| undefined;     roles: {         role: "backend" \| "frontend" \| "worker";         image: string;         version: string;     }[]; } \| {     receipt: string;     status: "succeeded";     id: string; }>`
 
 The plan in plan mode; after real execution, an object with the persisted receipt path, succeeded status, and operation UUID. The receipt contents are stored in the referenced file.
 
@@ -3866,7 +3927,7 @@ interface KamalSecretsTemplateOptions {
 | `tenancyNamespace` | `string` | No | Optional OCI namespace used with username to compose the registry user. |
 | `username` | `string` | No | Optional user name/email used with tenancyNamespace to compose the registry user. |
 | `authTokenSecretName` | `string` | No | Pulumi stack output name for the registry token; defaults to ocirAuthToken. This selects an output, not an OCI Vault secret ID. |
-| `pulumiDir` | `string` | No | Pulumi working directory passed as one subprocess argument; defaults to pulumi, matching the generated OCI preset. |
+| `pulumiDir` | `string` | No | Pulumi working directory passed as one subprocess argument; defaults to the legacy pulumi path. Pass infra/pulumi for new OCI presets. |
 
 ### Returns
 
@@ -3905,7 +3966,7 @@ Pulumi stack output name for the registry token; defaults to ocirAuthToken. This
 
 #### `pulumiDir`
 
-Pulumi working directory passed as one subprocess argument; defaults to pulumi, matching the generated OCI preset.
+Pulumi working directory passed as one subprocess argument; defaults to the legacy pulumi path. Pass infra/pulumi for new OCI presets.
 
 
 
@@ -6008,6 +6069,40 @@ Optional native Pulumi resource options, merged after parent defaults.
 
 See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
+<a id="api-ociRuntimeVaultAccess"></a>
+
+## [FUNCTION] `ociRuntimeVaultAccess`
+
+Select the default Vault bundles visible to each Platform role and add explicit exceptions.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb/runtime-vault`.
+
+### Signature
+
+```typescript
+declare function ociRuntimeVaultAccess(workerOnly: boolean, additional?: Partial<Record<RuntimeHost, readonly RuntimeBundle[]>>): Record<RuntimeHost, RuntimeBundle[]>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `workerOnly` | `boolean` | Yes | True when the application API runs only on a separate worker. |
+| `additional` | `Partial<Record<RuntimeHost, readonly RuntimeBundle[]>>` | No | Optional bundled secrets independently authorized for a host role. |
+
+### Returns
+
+`Record<RuntimeHost, RuntimeBundle[]>`
+
+A fresh role-to-bundle map. OCI resource IDs are supplied by the Platform.
+
+### Example
+
+```typescript
+import { ociRuntimeVaultAccess } from '@alneas/eaos-cli/presets/oci-adb/runtime-vault'
+const permissions = ociRuntimeVaultAccess(true)
+```
+
 <a id="api-OciServiceNetwork"></a>
 
 ## [INTERFACE] `OciServiceNetwork`
@@ -7930,6 +8025,15 @@ Imports: `@alneas/eaos-cli/platform`, `@alneas/eaos-cli/platform/operations`.
 
 ```typescript
 declare function planPlatformOperation(root: string, operation: 'release' | 'bootstrap', options?: PlatformOperationOptions): Promise<{
+    stages: string[];
+    selectedPlugins: {
+        owner: string;
+        id: string;
+    }[];
+    requires: string;
+    separateOperations?: readonly [
+        "agent-runtime"
+    ] | undefined;
     mode: "plan-only";
     operation: "release" | "bootstrap";
     inputSha256: string;
@@ -7939,12 +8043,6 @@ declare function planPlatformOperation(root: string, operation: 'release' | 'boo
         image: string;
         version: string;
     }[];
-    stages: string[];
-    selectedPlugins: {
-        owner: string;
-        id: string;
-    }[];
-    requires: string;
 }>;
 ```
 
@@ -7958,7 +8056,7 @@ declare function planPlatformOperation(root: string, operation: 'release' | 'boo
 
 ### Returns
 
-`Promise<{     mode: "plan-only";     operation: "release" \| "bootstrap";     inputSha256: string;     preset: string \| undefined;     roles: {         role: "backend" \| "frontend" \| "worker";         image: string;         version: string;     }[];     stages: string[];     selectedPlugins: {         owner: string;         id: string;     }[];     requires: string; }>`
+`Promise<{     stages: string[];     selectedPlugins: {         owner: string;         id: string;     }[];     requires: string;     separateOperations?: readonly [         "agent-runtime"     ] \| undefined;     mode: "plan-only";     operation: "release" \| "bootstrap";     inputSha256: string;     preset: string \| undefined;     roles: {         role: "backend" \| "frontend" \| "worker";         image: string;         version: string;     }[]; }>`
 
 Plan-only metadata, input hash, roles, stages and selected plugins.
 
@@ -8000,6 +8098,12 @@ interface PlatformDeployment {
     };
     target?: 'compose' | 'kamal' | 'both';
     kamal?: KamalDeployment;
+    nginx?: {
+        apiBodyLimits?: {
+            path: string;
+            maxMiB: number;
+        }[];
+    };
     placements?: DeploymentPlacements;
 }
 ```
@@ -8012,6 +8116,7 @@ interface PlatformDeployment {
 | `database` | `{     volumeName: string;     external: boolean; }` | No | Database volume/external-provider selection; omitted settings use generator defaults. |
 | `target` | `'compose' \| 'kamal' \| 'both'` | No | Output transport selection; defaults to compose. Kamal settings require kamal or both. |
 | `kamal` | `KamalDeployment` | No | Kamal SSH hosts, role configuration and runtime file bindings for that target. |
+| `nginx` | `{     apiBodyLimits?: {         path: string;         maxMiB: number;     }[]; }` | No | Optional request limits for exact API routes served by generated nginx. |
 | `placements` | `DeploymentPlacements` | No | Explicit component-to-destination catalog; unresolved required placements fail generation. |
 
 ### Returns
@@ -8087,6 +8192,26 @@ Output transport selection; defaults to compose. Kamal settings require kamal or
 #### `kamal`
 
 Kamal SSH hosts, role configuration and runtime file bindings for that target.
+
+
+#### `nginx`
+
+Optional request limits for exact API routes served by generated nginx.
+
+
+#### `nginx.apiBodyLimits`
+
+Each entry changes the body limit for one route; omitted routes use nginx defaults.
+
+
+#### `nginx.apiBodyLimits[].path`
+
+Exact API URL path matched by nginx.
+
+
+#### `nginx.apiBodyLimits[].maxMiB`
+
+Maximum accepted request body size in mebibytes.
 
 
 #### `placements`
@@ -8188,6 +8313,124 @@ Nonempty host registry username passed to Docker login over the OpenSSH transpor
 #### `registry.password`
 
 Nonempty registry secret passed through SSH stdin to docker login --password-stdin; not used by the Kamal transport.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-PlatformImagePublication"></a>
+
+## [INTERFACE] `PlatformImagePublication`
+
+Reviewed single-platform image publication inputs.
+
+Imports: `@alneas/eaos-cli/platform`.
+
+### Signature
+
+```typescript
+interface PlatformImagePublication {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    context: string;
+    contextDigest: string;
+    imageName: string;
+    service: string;
+    dockerfile: string;
+    recordedDigest?: string;
+    legacyContextLabel?: string;
+    registry: {
+        username: string;
+        password: string;
+    };
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `cwd` | `string` | Yes | Working directory for Docker and its CLI configuration. |
+| `env` | `NodeJS.ProcessEnv` | Yes | Environment for Docker; registry credentials come from the explicit binding. |
+| `context` | `string` | Yes | Immutable build context directory containing only reviewed build inputs. |
+| `contextDigest` | `string` | Yes | SHA-256 fingerprint of the build context. |
+| `imageName` | `string` | Yes | Explicit registry, repository and immutable tag. |
+| `service` | `string` | Yes | Expected container service label. |
+| `dockerfile` | `string` | Yes | Dockerfile relative to the context directory. |
+| `recordedDigest` | `string` | No | Previous immutable receipt, when verifying an existing publication. |
+| `legacyContextLabel` | `string` | No | Optional host-selected context fingerprint label for verifying images built before adoption. |
+| `registry` | `{     username: string;     password: string; }` | Yes | Credential binding for this registry in an ephemeral Docker config. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+[publishPlatformImage](#api-publishPlatformImage) for the canonical invocation.
+
+### Public members
+
+#### `cwd`
+
+Working directory for Docker and its CLI configuration.
+
+
+#### `env`
+
+Environment for Docker; registry credentials come from the explicit binding.
+
+
+#### `context`
+
+Immutable build context directory containing only reviewed build inputs.
+
+
+#### `contextDigest`
+
+SHA-256 fingerprint of the build context.
+
+
+#### `imageName`
+
+Explicit registry, repository and immutable tag.
+
+
+#### `service`
+
+Expected container service label.
+
+
+#### `dockerfile`
+
+Dockerfile relative to the context directory.
+
+
+#### `recordedDigest`
+
+Previous immutable receipt, when verifying an existing publication.
+
+
+#### `legacyContextLabel`
+
+Optional host-selected context fingerprint label for verifying images built before adoption.
+
+
+#### `registry`
+
+Credential binding for this registry in an ephemeral Docker config.
+
+
+#### `registry.username`
+
+Full registry login username.
+
+
+#### `registry.password`
+
+Registry authentication token.
 
 
 
@@ -9231,6 +9474,47 @@ Optional per-role image overrides merged over local appName-backend:dev and appN
 ### Example
 
 See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-publishPlatformImage"></a>
+
+## [FUNCTION] `publishPlatformImage`
+
+Publish an immutable Linux/amd64 image, then verify the tag and digest.
+
+Imports: `@alneas/eaos-cli/platform`.
+
+### Signature
+
+```typescript
+declare function publishPlatformImage(options: PlatformImagePublication): string;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options` | `PlatformImagePublication` | Yes | Reviewed context, expected service label and registry credential binding. |
+
+### Returns
+
+`string`
+
+Verified registry manifest reference including the SHA-256 digest.
+
+### Remarks
+
+Builds and pushes using Docker over a Unix socket. Keep OCIR tags immutable to prevent competing writers from reassigning a tag.
+
+### Errors and rejections
+
+Rejects existing conflicting images, invalid inputs, authentication failures or mismatched metadata.
+
+### Example
+
+```typescript
+import { publishPlatformImage } from '@alneas/eaos-cli/platform'
+export const publish = (input: Parameters<typeof publishPlatformImage>[0]) => publishPlatformImage(input)
+```
 
 <a id="api-PulumiExportResource"></a>
 
@@ -10306,7 +10590,7 @@ If options contain non-string values, control characters or an invalid token-out
 
 ```typescript
 import { renderKamalSecretsScript } from '@alneas/eaos-cli/platform'
-const text = renderKamalSecretsScript({ pulumiDir: 'pulumi' })
+const text = renderKamalSecretsScript({ pulumiDir: 'infra/pulumi' })
 ```
 
 <a id="api-renderOciAdbTemplate"></a>
@@ -10348,6 +10632,86 @@ If the application name does not match the resource-prefix grammar.
 ```typescript
 import { renderOciAdbTemplate } from '@alneas/eaos-cli/presets/oci-adb'
 const files = renderOciAdbTemplate('example-platform')
+```
+
+<a id="api-renderOciRuntimeFiles"></a>
+
+## [FUNCTION] `renderOciRuntimeFiles`
+
+Produce the standard secret file paths and modes used by edge identity and the ARM agent.
+
+Imports: `@alneas/eaos-cli/presets/oci-adb/runtime-vault`.
+
+### Signature
+
+```typescript
+declare function renderOciRuntimeFiles(role: 'edge' | 'agent', values: Record<string, unknown>, options?: {
+    tls?: boolean;
+    kratosOwner?: number;
+}): {
+    path: string;
+    text: string;
+    mode: number;
+    owner?: number;
+}[];
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `role` | `'edge' \| 'agent'` | Yes | Edge or agent. Backend database credentials belong in runtime environment bindings. |
+| `values` | `Record<string, unknown>` | Yes | Decoded role bundle. |
+| `options` | `{     tls?: boolean;     kratosOwner?: number; }` | No | TLS is enabled by default for edge. Kratos runtime configuration defaults to UID and GID 10000. |
+
+### Returns
+
+`{     path: string;     text: string;     mode: number;     owner?: number; }[]`
+
+The complete validated write plan, relative to the Platform runtime mount. No files are written.
+
+### Errors and rejections
+
+If required bundle fields are missing or invalid.
+
+### Public members
+
+#### `options.tls`
+
+Include edge TLS files; defaults to true.
+
+
+#### `options.kratosOwner`
+
+Numeric owner for the Kratos configuration file.
+
+
+#### `result[].path`
+
+Relative location beneath the configured runtime directory.
+
+
+#### `result[].text`
+
+Full contents to write without echoing them to logs.
+
+
+#### `result[].mode`
+
+POSIX permission bits for the file.
+
+
+#### `result[].owner`
+
+Optional numeric UID and GID applied by the host writer.
+
+
+
+### Example
+
+```typescript
+import { renderOciRuntimeFiles } from '@alneas/eaos-cli/presets/oci-adb/runtime-vault'
+const files = renderOciRuntimeFiles('edge', { postgresPassword: 'example', kratos: { dsn: 'postgres://kratos-db/kratos' } }, { tls: false })
 ```
 
 <a id="api-renderOperationsBoilerplate"></a>
@@ -10800,6 +11164,7 @@ interface ResolvedDeployment {
     database: NonNullable<PlatformDeployment['database']>;
     target: NonNullable<PlatformDeployment['target']>;
     kamal?: ResolvedKamalDeployment;
+    nginx?: PlatformDeployment['nginx'];
     placements?: DeploymentPlacements;
     placementBindings?: Record<string, string>;
 }
@@ -10813,6 +11178,7 @@ interface ResolvedDeployment {
 | `database` | `NonNullable<PlatformDeployment['database']>` | Yes | Resolved database volume identity and external-provider flag. |
 | `target` | `NonNullable<PlatformDeployment['target']>` | Yes | Resolved compose, kamal or both output selection. |
 | `kamal` | `ResolvedKamalDeployment` | No | Validated normalized Kamal settings when selected. |
+| `nginx` | `PlatformDeployment['nginx']` | No | Validated overrides for generated nginx. |
 | `placements` | `DeploymentPlacements` | No | Validated destination and component placement selections. |
 | `placementBindings` | `Record<string, string>` | No | Host-resolved placement fingerprints/bindings used to prevent evidence reuse across changed destinations. |
 
@@ -10854,6 +11220,11 @@ Resolved compose, kamal or both output selection.
 #### `kamal`
 
 Validated normalized Kamal settings when selected.
+
+
+#### `nginx`
+
+Validated overrides for generated nginx.
 
 
 #### `placements`
@@ -13170,6 +13541,50 @@ When true, return Docker startup argv without executing generation or subprocess
 ```typescript
 import { upPlatform } from '@alneas/eaos-cli/platform'
 export function inspectLocal(root: string) { return upPlatform(root, { plan: true }) }
+```
+
+<a id="api-verifyPlatformLifecycleRelease"></a>
+
+## [FUNCTION] `verifyPlatformLifecycleRelease`
+
+Verify that a deployment's registered plugin releases match the live backend's Lifecycle ledger.
+
+Imports: `@alneas/eaos-cli/platform`, `@alneas/eaos-cli/platform/deploy`.
+
+### Signature
+
+```typescript
+declare function verifyPlatformLifecycleRelease(lifecycle: Pick<PluginLifecycle, 'list'>, backendId: string): Promise<void>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `lifecycle` | `Pick<PluginLifecycle, 'list'>` | Yes | Lifecycle reader using the catalog contained in the reviewed application. |
+| `backendId` | `string` | Yes | Exact backend to review. |
+
+### Returns
+
+`Promise<void>`
+
+Resolves after reading the ledger and confirming it can accept the application release.
+
+### Remarks
+
+This check performs no migrations or writes. Run inside the release lock when using the full Platform release workflow.
+
+### Errors and rejections
+
+Rejects failed or incomplete installations, release mismatches, or ledger read errors.
+
+### Example
+
+```typescript
+import { verifyPlatformLifecycleRelease } from '@alneas/eaos-cli/platform'
+export function verify(reader: Parameters<typeof verifyPlatformLifecycleRelease>[0]) {
+  return verifyPlatformLifecycleRelease(reader, 'shared')
+}
 ```
 
 <a id="api-verifyPlatformPackages"></a>

@@ -117,7 +117,17 @@ test('worker-only Kamal uses the edge service name for accessories without deplo
   expect(worker.service).toBe('sample-backend')
   expect(worker.env.clear.EAOS_RUNTIME_ROLE).toBe('application-worker')
   expect(worker['x-eaos-image'].reference).toBe(manifest.deployment.images.backend)
-  expect(worker.servers.web.hosts).toEqual(['worker-host'])
+  const operationsBackend = renderOperationsKamalConfig('backend', {
+    service: 'sample-backend', host: 'worker-host', registry: 'registry.example.com', repository: 'team/api',
+  }) as { servers: { web: { options: { memory: string } } } }
+  expect(worker.servers.web).toEqual({
+    hosts: ['worker-host'],
+    proxy: false,
+    options: { 'network-alias': 'hono-server', memory: operationsBackend.servers.web.options.memory, publish: ['10.0.1.20:3000:3000'] },
+  })
+  expect(worker).not.toHaveProperty('deploy_timeout')
+  expect(worker).not.toHaveProperty('retain_containers')
+  expect(JSON.parse(files['kamal-frontend.yml']).servers.web.options).not.toHaveProperty('memory')
   expect(files['nginx/nginx.conf']).toContain('http://10.0.1.20:3000')
   expect(operations.firstInstall.map((step: { action: string }) => step.action)).not.toContain('deploy-backend')
   expect(operations.updates.backend).toBeUndefined()
@@ -272,6 +282,9 @@ test('renderOperationsKamalConfig applies defaults and rejects secret-like keys 
   expect(backend.servers.web.options.memory).toBe('256m')
   expect(backend.ssh).toEqual({ user: 'ubuntu', port: 22 })
   expect(backend.registry).toEqual({ server: 'kix.ocir.io', username: ['KAMAL_REGISTRY_USERNAME'], password: ['KAMAL_REGISTRY_PASSWORD'] })
+
+  const persisted = JSON.parse('{"service":"acme-backend","host":"acme-app","registry":"kix.ocir.io","repository":"ns/acme-backend","registrySecrets":{"username":null,"password":null}}')
+  expect(renderOperationsKamalConfig('backend', persisted).registry).toEqual(backend.registry)
 
   const frontend = renderOperationsKamalConfig('frontend', {
     service: 'acme-backend',

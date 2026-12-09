@@ -99,3 +99,19 @@ test('alias changes are checked, protect edited nginx, and clearing restores the
   expect(await readFile(nginxPath, 'utf8')).toBe(original)
   expect((await generatePlatform(root, { check: true })).status).toBe('current')
 })
+
+test('API upload limits apply only to the explicitly configured endpoint', () => {
+  const input = manifest()
+  const baseline = render(input)['nginx/nginx.conf']
+  const path = '/api/plugins/cms/media/upload'
+  input.deployment.nginx = { apiBodyLimits: [{ path, maxMiB: 10 }] }
+  const output = render(input)['nginx/nginx.conf']
+  const added = output.match(new RegExp('    location = ' + path + ' \\{\\n[\\s\\S]*?^    \\}\\n', 'm'))?.[0]
+  expect(added).toContain('client_max_body_size 10m;')
+  expect(added).toContain('proxy_pass $target;')
+  expect(output.replace(added!, '')).toBe(baseline)
+  for (const invalid of ['/auth/upload', '/api/../upload', '/api/x;']) {
+    input.deployment.nginx.apiBodyLimits[0].path = invalid
+    expect(() => render(input)).toThrow('nginx API body limit')
+  }
+})
