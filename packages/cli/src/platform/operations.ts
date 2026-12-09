@@ -1,13 +1,14 @@
+import { resolveOciPulumiDirectory } from '../presets/oci-adb/project-paths'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, mkdir, writeFile, unlink, realpath, readdir, rename, lstat } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { dirname, matchesGlob, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { PluginLifecycle, lifecycleDigest, rebaseDataContractBaseline, type DataContractBaseline, type LifecycleProject } from '@alneas/eaos-server/lifecycle-engine'
 import { platformDatabaseTargets } from '@alneas/eaos-server/platform'
 import { generatePlatform, readJson, safePath } from './index'
 import { resolveProjectManifest } from './preset'
-import { deployPlatformImage } from './deploy'
+import { deployPlatformImage, verifyPlatformLifecycleRelease } from './deploy'
 
 /**
  * Execution identity and reviewed input hash passed to trusted release callbacks; hosts must preserve these values.
@@ -305,15 +306,54 @@ export interface OperationReceipt {
    */
   lifecyclePlans: string[]
 }
+const dependencyFiles = ['bun.lock', 'bun.lockb', 'bunfig.toml', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock']
+
+async function enclosingPackageWorkspace(root: string) {
+  let child = root
+  while (dirname(child) !== child) {
+    try { await lstat(resolve(child, '.git')); return } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    const parent = dirname(child)
+    try {
+      const manifest = await safePath(parent, 'package.json')
+      await lstat(manifest)
+      const { data, text } = await readJson(manifest)
+      const workspaces = (data as { workspaces?: unknown } | null)?.workspaces
+      const patterns = Array.isArray(workspaces) ? workspaces : (workspaces as { packages?: unknown } | null)?.packages
+      if (Array.isArray(patterns)) {
+        const member = relative(parent, root)
+        const matches = patterns.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+          .map(entry => entry.replace(/^\.\//, ''))
+        if (matches.some(entry => !entry.startsWith('!') && matchesGlob(member, entry)) &&
+            !matches.some(entry => entry.startsWith('!') && matchesGlob(member, entry.slice(1)))) {
+          return { root: parent, manifest: text }
+        }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    child = parent
+  }
+}
+
 async function inputs(root: string, options: PlatformOperationOptions) {
   const config = options.config ?? 'eaos.platform.json'
   const { data, text } = await readJson(await safePath(root, config))
   const project = await resolveProjectManifest(root, data)
   const sources: Record<string, string> = { [config]: digest(text) }
-  for (const file of [...project.inventories, ...['package.json', 'platform.operations.json', 'bun.lock', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', options.operations ?? 'eaos.operations.ts']]) {
+  for (const file of [...project.inventories, 'package.json', 'platform.operations.json', ...dependencyFiles, options.operations ?? 'eaos.operations.ts']) {
     const name = file.startsWith(root + '/') ? file.slice(root.length + 1) : file
     try { sources[name] = digest(await readFile(await safePath(root, name))) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+  }
+  const workspace = await enclosingPackageWorkspace(root)
+  if (workspace) {
+    sources['workspace:package.json'] = digest(workspace.manifest)
+    for (const file of dependencyFiles) {
+      try { sources['workspace:' + file] = digest(await readFile(await safePath(workspace.root, file))) }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    }
   }
   const walk = async (directory: string): Promise<void> => {
     let names: string[]
@@ -331,13 +371,14 @@ async function inputs(root: string, options: PlatformOperationOptions) {
 function roles(project: Awaited<ReturnType<typeof inputs>>) {
   const deployment = project.resolved.deployment
   if (!deployment.kamal || deployment.target === 'compose') fail('release requires explicit Kamal hosts and immutable registry images')
-  const values = (['worker', 'backend', 'frontend'] as const).filter(role => deployment.images[role]).map(role => {
-    const image = deployment.images[role]!, version = image.slice(image.lastIndexOf(':') + 1)
-    if (image.includes('@') || ['dev', 'local', 'latest'].includes(version) || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(version)) fail('release images require immutable version tags')
-    return { role, image, version }
-  })
-  if (deployment.images.agentRuntime) fail('agent runtime upgrades require a separate reviewed operation')
-  return values
+  const workerOnly = deployment.kamal.worker?.only === true
+  return (['worker', 'backend', 'frontend'] as const)
+    .filter(role => deployment.images[role] && (role !== 'backend' || !workerOnly))
+    .map(role => {
+      const image = deployment.images[role]!, version = image.slice(image.lastIndexOf(':') + 1)
+      if (image.includes('@') || ['dev', 'local', 'latest'].includes(version) || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(version)) fail('release images require immutable version tags')
+      return { role, image, version }
+    })
 }
 function validateOperations(ops: PlatformOperations, project: Awaited<ReturnType<typeof inputs>>, operation: 'release' | 'bootstrap') {
   if (!ops || ops.formatVersion !== 1 || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(ops.environment) || typeof ops.withLock !== 'function') fail('trusted operations require an environment and shared release lock')
@@ -394,7 +435,10 @@ export async function planPlatformOperation(root: string, operation: 'release' |
   if (operation === 'bootstrap' && !(project.manifest as { preset?: string }).preset) fail('bootstrap requires a supported infrastructure preset')
   const deployed = operation === 'release' ? roles(project) : []
   return { mode: 'plan-only' as const, operation, inputSha256: project.inputSha256, preset: (project.manifest as { preset?: string }).preset,
-    roles: deployed, stages: operation === 'release' ? ['platform:check', 'migrate', ...deployed.map(r => `deploy:${r.role}`), 'health', 'restore-activations'] : ['platform:check', 'pulumi', 'control-db', 'identity', 'administrator'],
+    roles: deployed,
+    ...(operation === 'release' && project.resolved.deployment.images.agentRuntime
+      ? { separateOperations: ['agent-runtime'] as const } : {}),
+    stages: operation === 'release' ? ['platform:check', 'migrate', 'lifecycle:verify', ...deployed.map(r => `deploy:${r.role}`), 'health', 'restore-activations'] : ['platform:check', 'pulumi', 'control-db', 'identity', 'administrator'],
     selectedPlugins: project.resolved.deployment.placements?.plugins.map(p => ({ owner: p.owner, id: p.pluginId })) ?? [],
     requires: options.operations ?? 'eaos.operations.ts',
   }
@@ -480,9 +524,10 @@ export async function executePlatformOperation(root: string, operation: 'release
       if (operation === 'bootstrap') {
         await stage('pulumi', async () => {
           if (ops.bootstrap!.provisionInfrastructure) return ops.bootstrap!.provisionInfrastructure(context, options.stack!)
-          await readFile(await safePath(root, 'pulumi/Pulumi.yaml'))
-          await readFile(await safePath(root, 'pulumi/index.ts'))
-          await (ports.run ?? runOperation)('pulumi', ['up', '--yes', '--non-interactive', '--stack', options.stack!], { cwd: await safePath(root, 'pulumi') })
+          const directory = await resolveOciPulumiDirectory(root)
+          await readFile(await safePath(root, `${directory}/Pulumi.yaml`))
+          await readFile(await safePath(root, `${directory}/index.ts`))
+          await (ports.run ?? runOperation)('pulumi', ['up', '--yes', '--non-interactive', '--stack', options.stack!], { cwd: await safePath(root, directory) })
         })
         await stage('control-db', () => ops.bootstrap!.initializeControlDatabase(context))
         await stage('identity', () => ops.bootstrap!.startIdentity(context))
@@ -530,6 +575,9 @@ export async function executePlatformOperation(root: string, operation: 'release
               await manager.apply(child)
             }
           }
+        })
+        await stage('lifecycle:verify', async () => {
+          for (const { id } of ops.lifecycle.backends) await verifyPlatformLifecycleRelease(manager, id)
         })
         for (const { role, image, version } of roles(project)) await stage(`deploy:${role}`, () => {
           const configFile = `.eaos/generated/platform/kamal-${role}.yml`

@@ -191,6 +191,7 @@ files: number }> {
   } finally { await unlink(lock) }
 }
 
-export { deployPlatformImage, type PlatformImageDeployOptions } from './deploy'
+export { publishPlatformImage, type PlatformImagePublication } from './publish-image'
+export { deployPlatformImage, verifyPlatformLifecycleRelease, type PlatformImageDeployOptions } from './deploy'
 export { definePlatformOperations, planPlatformOperation, executePlatformOperation, upPlatform, type PlatformOperations, type PlatformOperationOptions, type ReleaseContext, type OperationReceipt } from './operations'
 export {buildHostRuntime,type HostRuntimeBuildOptions} from './build'

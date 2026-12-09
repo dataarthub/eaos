@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { safePath, readJson } from '../../platform/index'
 import { resolveProjectManifest } from '../../platform/preset'
 import { cliVersion } from '../../version'
+import { defaultOciPulumiDirectory, resolveOciPulumiDirectory } from './project-paths'
 
 /**
  * Render the initial host-owned Pulumi source files for the OCI ADB preset.
@@ -33,11 +34,11 @@ export function renderOciAdbTemplate(appName: string): Record<string, string> {
     },
   }
   return {
-    'pulumi/Pulumi.yaml': `name: ${appName}\nruntime:\n  name: nodejs\n  options:\n    typescript: true\ndescription: EAOS OCI Autonomous Database preset\n`,
-    'pulumi/infra.json': JSON.stringify(infraSkeleton, null, 2) + '\n',
-    'pulumi/package.json': JSON.stringify({ name: `${appName}-infra`, private: true, type: 'module', dependencies: { '@alneas/eaos-cli': '^' + cliVersion, '@pulumi/pulumi': '^3.268.0', '@pulumi/oci': '^5.3.1' } }, null, 2) + '\n',
-    'pulumi/tsconfig.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', resolveJsonModule: true, strict: true, skipLibCheck: true } }, null, 2) + '\n',
-    'pulumi/custom.ts': [
+    [`${defaultOciPulumiDirectory}/Pulumi.yaml`]: `name: ${appName}\nruntime:\n  name: nodejs\n  options:\n    typescript: true\ndescription: EAOS OCI Autonomous Database preset\n`,
+    [`${defaultOciPulumiDirectory}/infra.json`]: JSON.stringify(infraSkeleton, null, 2) + '\n',
+    [`${defaultOciPulumiDirectory}/package.json`]: JSON.stringify({ name: `${appName}-infra`, private: true, type: 'module', dependencies: { '@alneas/eaos-cli': '^' + cliVersion, '@pulumi/pulumi': '^3.268.0', '@pulumi/oci': '^5.3.1' } }, null, 2) + '\n',
+    [`${defaultOciPulumiDirectory}/tsconfig.json`]: JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', resolveJsonModule: true, strict: true, skipLibCheck: true } }, null, 2) + '\n',
+    [`${defaultOciPulumiDirectory}/custom.ts`]: [
       `import type { ResolvedOciAdbInfraJson } from '@alneas/eaos-cli/presets/oci-adb'`,
       `// Host-owned escape hatch: override resolved infra.json defaults or add custom OCI resources.`,
       `// Never commit secrets to infra.json or Pulumi.<stack>.yaml; pass secrets via env/BWS + pulumi.secret(...).`,
@@ -45,7 +46,7 @@ export function renderOciAdbTemplate(appName: string): Record<string, string> {
       `export const defineCustomResources = (_stack: unknown) => ({})`,
       ``,
     ].join('\n'),
-    'pulumi/index.ts': [
+    [`${defaultOciPulumiDirectory}/index.ts`]: [
       `import { createOciAdbStackFromConfig } from '@alneas/eaos-cli/presets/oci-adb'`,
       `import infra from './infra.json' with { type: 'json' }`,
       `import { customize, defineCustomResources } from './custom.js'`,
@@ -55,7 +56,7 @@ export function renderOciAdbTemplate(appName: string): Record<string, string> {
       `export const bindings = stack.bindings`,
       ``,
     ].join('\n'),
-    'pulumi/.gitignore': 'node_modules/\n.env\n.env.*\n',
+    [`${defaultOciPulumiDirectory}/.gitignore`]: 'node_modules/\n.env\n.env.*\n',
   }
 }
 /**
@@ -73,20 +74,22 @@ export async function initializePreset(root: string, config = 'eaos.platform.jso
   root = resolve(root)
   const project = await resolveProjectManifest(root, (await readJson(await safePath(root, config))).data)
   if (!(project.manifest as { preset?: string }).preset) throw new Error('Select an infrastructure preset before initialization')
-  const files = renderOciAdbTemplate(project.resolved.config.appName)
+  const directory = await resolveOciPulumiDirectory(root)
+  const files = Object.entries(renderOciAdbTemplate(project.resolved.config.appName)).map(([name, content]) =>
+    [directory + name.slice(defaultOciPulumiDirectory.length), content] as const)
   // Preflight the entire set before writing. Preserve every user-owned source/customization.
-  for (const [name, content] of Object.entries(files)) {
+  for (const [name, content] of files) {
     const file = await safePath(root, name)
     try {
       const info = await lstat(file)
       if (!info.isFile() || await readFile(file, 'utf8') !== content) throw new Error('Preset source already exists; preserve and customize it in place')
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }
-  for (const [name, content] of Object.entries(files)) {
+  for (const [name, content] of files) {
     const file = await safePath(root, name)
     await mkdir(dirname(file), { recursive: true })
     try { await writeFile(file, content, { flag: 'wx' }) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error }
   }
-  return { directory: await safePath(root, 'pulumi'), files: Object.keys(files).length }
+  return { directory: await safePath(root, directory), files: files.length }
 }

@@ -10,7 +10,7 @@ import { initializePreset, renderOciAdbTemplate } from '../presets/oci-adb/templ
 const roots: string[] = []
 test('new Pulumi projects adopt the CLI release that generated them', async () => {
   const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
-  const generated = JSON.parse(renderOciAdbTemplate('example')['pulumi/package.json'])
+  const generated = JSON.parse(renderOciAdbTemplate('example')['infra/pulumi/package.json'])
   expect(generated.dependencies['@alneas/eaos-cli']).toBe('^' + pkg.version)
 })
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
@@ -56,21 +56,32 @@ test('required external work needs an explicit destination; unknown fields and m
 test('preset initialization preserves customized Pulumi source and refuses symlink destinations', async () => {
   const { root } = await project()
   await initializePreset(root)
-  const indexSource = await readFile(join(root, 'pulumi/index.ts'), 'utf8')
+  const indexSource = await readFile(join(root, 'infra/pulumi/index.ts'), 'utf8')
   expect(indexSource).toContain("import infra from './infra.json'")
   expect(indexSource).toContain('createOciAdbStackFromConfig(infra, { customize })')
   expect(indexSource).not.toContain("requireSecret('adminPassword')")
-  const infraJson = JSON.parse(await readFile(join(root, 'pulumi/infra.json'), 'utf8'))
+  const infraJson = JSON.parse(await readFile(join(root, 'infra/pulumi/infra.json'), 'utf8'))
   expect(infraJson.appName).toBe('example')
   expect(infraJson.database.version).toBe('26ai')
-  expect(await readFile(join(root, 'pulumi/Pulumi.yaml'), 'utf8')).toContain('runtime:')
+  expect(await readFile(join(root, 'infra/pulumi/Pulumi.yaml'), 'utf8')).toContain('runtime:')
   await initializePreset(root)
-  await writeFile(join(root, 'pulumi/custom.ts'), 'host customization')
+  await writeFile(join(root, 'infra/pulumi/custom.ts'), 'host customization')
   await expect(initializePreset(root)).rejects.toThrow('already exists')
-  expect(await readFile(join(root, 'pulumi/custom.ts'), 'utf8')).toBe('host customization')
-  await rm(join(root, 'pulumi'), { recursive: true })
-  await symlink(join(root, 'vendor'), join(root, 'pulumi'))
+  expect(await readFile(join(root, 'infra/pulumi/custom.ts'), 'utf8')).toBe('host customization')
+  await rm(join(root, 'infra/pulumi'), { recursive: true })
+  await symlink(join(root, 'vendor'), join(root, 'infra/pulumi'))
   await expect(initializePreset(root)).rejects.toThrow('symlink')
+})
+
+test('an existing legacy Pulumi project stays in place without creating a second project', async () => {
+  const { root } = await project()
+  const files = renderOciAdbTemplate('example')
+  await mkdir(join(root, 'pulumi'))
+  for (const [name, content] of Object.entries(files)) {
+    await writeFile(join(root, name.replace('infra/pulumi/', 'pulumi/')), content)
+  }
+  await expect(initializePreset(root)).resolves.toMatchObject({ directory: join(root, 'pulumi') })
+  await expect(readFile(join(root, 'infra/pulumi/Pulumi.yaml'))).rejects.toThrow('ENOENT')
 })
 
 test('selected npm modules require verified host tenants, load only verified entries and survive isolated artifact staging', async () => {
