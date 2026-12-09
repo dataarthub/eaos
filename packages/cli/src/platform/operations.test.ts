@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, writeFile, readFile, rm, readdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, readFile, rm, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,8 +9,8 @@ import { initializePreset } from '../presets/oci-adb/template'
 import { executePlatformOperation, planPlatformOperation, upPlatform, type PlatformOperations, type OperationPorts } from './operations'
 const roots: string[] = [], dbs: DatabaseSync[] = []
 afterEach(async () => { for (const db of dbs.splice(0)) db.close(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
-async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'eaos-release-')); roots.push(root)
+async function fixture(parent = tmpdir()) {
+  const root = await mkdtemp(join(parent, 'eaos-release-')); roots.push(root)
   const manifest = { preset: 'oci-adb', platform: { appName: 'example', baseDomain: 'example.com' }, runtime: { backend: { id: 'primary', databaseId: 'db', dialect: 'sqlite', mode: 'shared' } },
     deployment: { target: 'both', images: { backend: 'registry.example.com/app-backend:v2', frontend: 'registry.example.com/app-frontend:v2', worker: 'registry.example.com/app-worker:v2' }, kamal: { host: 'edge', ssh: { user: 'ubuntu' }, worker: { host: 'worker', privateAddress: '10.0.1.3', kratosAdminUrl: 'http://10.0.0.3:4434', ssh: { user: 'ubuntu' } } } } }
   await writeFile(join(root, 'eaos.platform.json'), JSON.stringify(manifest)); await writeFile(join(root, 'package.json'), '{}')
@@ -40,6 +40,40 @@ test('release uses actual lifecycle migrations, deploys worker/backend/frontend,
   expect(await readFile((result as any).receipt, 'utf8')).toBe(first)
   expect(Object.values(f.state().activations)).toEqual([])
 })
+test('a worker-only release deploys API and Web while preserving the separate ARM agent settings', async () => {
+  const f = await fixture()
+  const manifest = {
+    ...f.manifest,
+    deployment: {
+      ...f.manifest.deployment,
+      target: 'kamal',
+      images: { ...f.manifest.deployment.images, agentRuntime: 'registry.example.com/app-agent:v1' },
+      kamal: {
+        ...f.manifest.deployment.kamal,
+        worker: { ...f.manifest.deployment.kamal.worker, only: true },
+        agentRuntime: { host: 'arm', privateAddress: '10.0.1.4' },
+      },
+    },
+  }
+  await writeFile(join(f.root, 'eaos.platform.json'), JSON.stringify(manifest))
+  await generatePlatform(f.root)
+  const agentPath = join(f.root, '.eaos/generated/platform/kamal-agent-runtime.yml')
+  const agentConfig = await readFile(agentPath, 'utf8')
+  expect(JSON.parse(agentConfig).image).toBe('app-agent')
+  const edge = JSON.parse(await readFile(join(f.root, '.eaos/generated/platform/kamal-backend.yml'), 'utf8'))
+  expect(edge.servers).toBeUndefined()
+  expect(edge.accessories).toHaveProperty('nginx')
+  const plan = await planPlatformOperation(f.root, 'release')
+  expect(plan.roles.map(({ role }) => role)).toEqual(['worker', 'frontend'])
+  expect(plan.separateOperations).toEqual(['agent-runtime'])
+  expect(plan.stages.filter(stage => stage.startsWith('deploy:'))).toEqual(['deploy:worker', 'deploy:frontend'])
+  f.operations.health = f.operations.health.filter(({ role }) => role !== 'backend')
+  const result = await executePlatformOperation(f.root, 'release', {}, f.ports)
+  expect(result.status).toBe('succeeded')
+  expect(f.calls).toEqual(['lock', 'kamal-worker.yml', 'kamal-frontend.yml', 'unlock'])
+  expect(await readFile(agentPath, 'utf8')).toBe(agentConfig)
+})
+
 test('dirty DDL stops dependent deployment and refuses automatic replay on the next release', async () => {
   const f = await fixture(); let attempts = 0
   f.project.migrate = async () => { attempts++; throw new Error('secret-sql-password') }
@@ -76,6 +110,27 @@ test('stale generation, edited inputs and failed health never produce successful
   f.ports.fetch = (async () => new Response(null, { headers: { 'x-eaos-release': 'old' } })) as typeof fetch
   await expect(executePlatformOperation(f.root, 'release', {}, f.ports)).rejects.toThrow('stopped at health')
 })
+test('release binds the enclosing workspace lockfile and detects a change before any operation', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'eaos-release-workspace-'))
+  roots.push(workspace)
+  const apps = join(workspace, 'apps')
+  await mkdir(apps)
+  const f = await fixture(apps)
+  await writeFile(join(workspace, 'package.json'), JSON.stringify({ workspaces: ['apps/*'] }))
+  const lockfile = join(workspace, 'bun.lock')
+  await writeFile(lockfile, 'reviewed dependencies')
+  const before = await planPlatformOperation(f.root, 'release')
+  await writeFile(lockfile, 'different dependency versions')
+  expect((await planPlatformOperation(f.root, 'release')).inputSha256).not.toBe(before.inputSha256)
+  const lock = f.operations.withLock
+  f.operations.withLock = async (context, action) => lock(context, async () => {
+    await writeFile(lockfile, 'changed after review')
+    return action()
+  })
+  await expect(executePlatformOperation(f.root, 'release', {}, f.ports)).rejects.toThrow('inputs changed')
+  expect(f.calls).toEqual(['lock', 'unlock'])
+})
+
 test('plan does not import executable host configuration; interrupted operations keep their lock', async () => {
   const f = await fixture()
   await writeFile(join(f.root, 'eaos.operations.ts'), 'throw new Error("must never import plan")')
@@ -89,7 +144,11 @@ test('bootstrap validates adapters and runs explicit stack before DB, identity a
   const f = await fixture()
   await initializePreset(f.root)
   f.operations.bootstrap = { initializeControlDatabase: async () => { f.calls.push('db') }, startIdentity: async () => { f.calls.push('identity') }, issueAdminRegistration: async () => { f.calls.push('one-time-code-delivered') } }
-  f.ports.run = async (command, args) => { f.calls.push(command); expect(args).toEqual(['up', '--yes', '--non-interactive', '--stack', 'org/project/staging']) }
+  f.ports.run = async (command, args, options) => {
+    f.calls.push(command)
+    expect(args).toEqual(['up', '--yes', '--non-interactive', '--stack', 'org/project/staging'])
+    expect(options.cwd).toBe(await realpath(join(f.root, 'infra/pulumi')))
+  }
   await executePlatformOperation(f.root, 'bootstrap', { stack: 'org/project/staging' }, f.ports)
   expect(f.calls).toEqual(['lock', 'pulumi', 'db', 'identity', 'one-time-code-delivered', 'unlock'])
 })

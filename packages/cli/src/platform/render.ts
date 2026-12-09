@@ -1,3 +1,4 @@
+import { ociRuntimeVaultAccess } from '../presets/oci-adb/runtime-vault'
 import { expandPreset } from './preset'
 import { validatePlatformPackages, validatePlatformRuntime, validateDeploymentPlacements, platformDatabaseTargets, type DeploymentPlacements, type PlatformRuntimeConfig, type PlatformPackage } from '@alneas/eaos-server/platform'
 import { canonicalJsonHash } from '@alneas/eaos-core/serialization'
@@ -50,6 +51,17 @@ export interface PlatformDeployment {
    * Kamal SSH hosts, role configuration and runtime file bindings for that target.
    */
   kamal?: KamalDeployment
+
+  /** Optional request limits for exact API routes served by generated nginx. */
+  nginx?: {
+    /** Each entry changes the body limit for one route; omitted routes use nginx defaults. */
+    apiBodyLimits?: {
+      /** Exact API URL path matched by nginx. */
+      path: string
+      /** Maximum accepted request body size in mebibytes. */
+      maxMiB: number
+    }[]
+  }
   
     /**
    * Explicit component-to-destination catalog; unresolved required placements fail generation.
@@ -85,6 +97,9 @@ export interface ResolvedDeployment {
    * Validated normalized Kamal settings when selected.
    */
   kamal?: ResolvedKamalDeployment
+
+  /** Validated overrides for generated nginx. */
+  nginx?: PlatformDeployment['nginx']
   
     /**
    * Validated destination and component placement selections.
@@ -270,7 +285,7 @@ runtime?: PlatformRuntimeConfig } {
   if (!manifest.preset && (manifest.plugins !== undefined || manifest.corporatePackages !== undefined)) fail('plugins and corporatePackages require a preset')
   if (manifest.siteOperations !== undefined) parseSiteOperationsConfig(manifest.siteOperations)
   const config = resolvePlatformConfig(manifest.platform, manifest.overrides)
-  const deployment = record(manifest.deployment, ['images', 'database', 'target', 'kamal', 'placements'], 'deployment')
+  const deployment = record(manifest.deployment, ['images', 'database', 'target', 'kamal', 'placements', 'nginx'], 'deployment')
   const target = deployment.target === undefined ? 'compose' : deployment.target
   if (target !== 'compose' && target !== 'kamal' && target !== 'both') fail('unsupported deployment target')
   if (target === 'compose' && deployment.kamal !== undefined) fail('kamal settings require target kamal or both')
@@ -295,6 +310,8 @@ runtime?: PlatformRuntimeConfig } {
   // A port cannot simultaneously accept plain HTTP and TLS (including the redirect listener).
   if (urls[0].protocol === 'https:' && urls.some(url => url.port === '80')) fail('HTTPS port 80 conflicts with the HTTP redirect listener')
   const packages=validatePlatformPackages(manifest.packages), runtime=validatePlatformRuntime(manifest.runtime,packages)
+  const apiBodyLimits = deployment.nginx === undefined
+    ? undefined : resolveApiBodyLimits(deployment.nginx, config.nginx.api.prefixes)
   let placements:DeploymentPlacements|undefined
   const placementBindings:Record<string,string>={}
   if(deployment.placements!==undefined) {
@@ -314,7 +331,7 @@ runtime?: PlatformRuntimeConfig } {
       placementBindings[destination.id]=canonicalJsonHash(JSON.parse(JSON.stringify({destination,database:databaseTarget??null,service:service?{role:service,config,image:resolvedImages[service],host:service==='worker'?kamal?.worker??null:kamal??null}:null})))
     }
   }
-  return { config, packages, runtime, deployment: { images: resolvedImages, database: database as ResolvedDeployment['database'], target, kamal, ...(placements?{placements,placementBindings}:{}) } }
+  return { config, packages, runtime, deployment: { images: resolvedImages, database: database as ResolvedDeployment['database'], target, kamal, ...(apiBodyLimits?.length ? { nginx: { apiBodyLimits } } : {}), ...(placements?{placements,placementBindings}:{}) } }
 }
 
 /**
@@ -358,7 +375,28 @@ assert std.objectHas(claims, 'email') && std.type(claims.email) == 'string' && s
 { identity: { traits: { email: claims.email }, verified_addresses: [{ via: 'email', value: claims.email }] } }
 `
 
-function nginx(config: ResolvedPlatformConfig, backendAddress?: string): string {
+function resolveApiBodyLimits(value: unknown, prefixes: string[]) {
+  const input = record(value, ['apiBodyLimits'], 'deployment.nginx').apiBodyLimits
+  if (input === undefined) return []
+  if (!Array.isArray(input)) fail('nginx API body limits must be an array')
+  const seen = new Set<string>()
+  return input.map(item => {
+    const { path, maxMiB } = record(item, ['path', 'maxMiB'], 'nginx API body limit')
+    if (typeof path !== 'string' || !/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(path) ||
+        !prefixes.some(prefix => path.startsWith(prefix + '/')) || seen.has(path) ||
+        typeof maxMiB !== 'number' || !Number.isSafeInteger(maxMiB) || maxMiB < 1) {
+      fail('nginx API body limit requires a unique exact API path and positive size in MiB')
+    }
+    seen.add(path)
+    return { path, maxMiB }
+  })
+}
+
+function nginx(
+  config: ResolvedPlatformConfig,
+  backendAddress?: string,
+  apiBodyLimits: NonNullable<PlatformDeployment['nginx']>['apiBodyLimits'] = [],
+): string {
   // nginx variable proxy_pass uses its DNS resolver, which ignores Docker add-host.
   // Split-host placement has a validated private address; use it directly.
   const apiUpstream = new URL(config.nginx.api.upstream)
@@ -398,7 +436,12 @@ ${tls ? `  server { listen 80 default_server; server_name _; return 444; }\n` + 
 ${urls.map((url, index) => `  server {
     listen ${url.port || (tls ? 443 : 80)}${tls ? ' ssl' : ''};
     server_name ${index === 0 ? config.nginx.appServerNames.join(' ') : url.hostname};${certificate}
-${index === 0 ? config.nginx.api.prefixes.map(prefix => `    location = ${prefix} {${proxy(resolvedApiUpstream)}\n    }\n    location ${prefix}/ {${proxy(resolvedApiUpstream)}\n    }`).join('\n') : ''}
+${index === 0 ? config.nginx.api.prefixes.map(prefix => [
+  `    location = ${prefix} {${proxy(resolvedApiUpstream)}\n    }`,
+  ...apiBodyLimits.filter(limit => limit.path.startsWith(prefix + '/')).map(limit =>
+    `    location = ${limit.path} {\n      client_max_body_size ${limit.maxMiB}m;${proxy(resolvedApiUpstream)}\n    }`),
+  `    location ${prefix}/ {${proxy(resolvedApiUpstream)}\n    }`,
+].join('\n')).join('\n') : ''}
     location / {${proxy(index === 0 ? config.nginx.frontendUpstream : config.nginx.authUpstream)}
     }
   }`).join('\n')}${config.nginx.hostRoutes.map(route => `
@@ -436,7 +479,7 @@ registrationBody?: string;
 googleMapper?: string } = {}): Record<string, string> {
   const { services: s, kratos: k } = config
   const { registrationBody, googleMapper } = sources
-  const files: Record<string, string> = { 'resolved.json': json(config), 'nginx/nginx.conf': nginx(config, deployment.kamal?.worker?.privateAddress), 'hono.json': json(config.hono) }
+  const files: Record<string, string> = { 'resolved.json': json(config), 'nginx/nginx.conf': nginx(config, deployment.kamal?.worker?.privateAddress, deployment.nginx?.apiBodyLimits), 'hono.json': json(config.hono) }
   for (const schema of k.identitySchemas) files[`kratos/identity-${schema.id}.json`] = json(schemas[schema.id])
   const flows: Record<string, unknown> = Object.fromEntries(['error', 'login', 'registration', 'settings', 'recovery', 'verification'].map(flow => [flow, { ui_url: k.ui[flow as keyof typeof k.ui] }]))
   flows.recovery = { enabled: false, ui_url: k.ui.recovery }
@@ -511,6 +554,7 @@ googleMapper?: string } = {}): Record<string, string> {
   files['runtime-contract.json'] = json({
     formatVersion: 1,
     resourcePolicy: runtimePolicy,
+    vaultAccess: ociRuntimeVaultAccess(deployment.kamal?.worker?.only === true),
     files: {
       EAOS_KRATOS_RUNTIME_CONFIG: { content: 'Host-owned Kratos YAML/JSON loaded after the generated config', requiredFields: ['dsn', 'secrets.cookie', 'secrets.cipher', 'secrets.pagination'], dsnHost: 'kratos-db', database: 'kratos', user: 'kratos', ...(k.registrationHook ? { registrationHook: {
         url: k.registrationHook.url, method: 'POST', header: k.registrationHook.authHeader,

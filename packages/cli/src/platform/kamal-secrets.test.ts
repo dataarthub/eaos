@@ -59,7 +59,7 @@ describe('Kamal 2 secret-template consumption', () => {
     }
   })
 
-  test('OCI token alias precedes Pulumi and the default fallback uses the generated preset directory', async () => {
+  test('OCI token alias precedes Pulumi and the default fallback preserves the legacy Pulumi directory', async () => {
     const alias = await consume({}, { ...supplied, KAMAL_REGISTRY_PASSWORD: '', OCI_AUTH_TOKEN: 'aliased-token' })
     expect(alias.child.exitCode).toBe(0)
     expect(JSON.parse(alias.stdout).KAMAL_REGISTRY_PASSWORD).toBe('aliased-token')

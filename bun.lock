@@ -23,7 +23,7 @@
     },
     "packages/cli": {
       "name": "@alneas/eaos-cli",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "bin": {
         "eaos": "./dist/index.js",
       },
