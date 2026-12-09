@@ -1,5 +1,22 @@
 # @alneas/eaos-cli
 
+## 0.5.0
+
+### Minor Changes
+
+- bef7cfe: Allow Kamal deployments to run the API only on the configured worker. Set `deployment.kamal.worker.only` to `true` with `deployment.target` set to `kamal`. The generated edge config manages ingress and identity accessories, while application deployment and update commands target the worker. The worker uses the backend image and service name unless separate worker values are specified. The worker-only API defaults to a 256m memory limit, shared with the operations renderer. Existing single-host and split layouts retain their existing settings. For an existing deployment, review and retire the old edge API separately before operating it as a single-worker deployment.
+
+  Standard releases deploy only the worker and frontend in worker-only mode. A configured ARM agent does not block API and Web releases; its deployment remains a separate operation.
+- Verify each backend’s installed Lifecycle releases before deploying from the standard Platform release workflow. Image-only host commands can use the same read-only verification via `verifyPlatformLifecycleRelease`.
+- Declare an exact API endpoint upload limit in `deployment.nginx.apiBodyLimits`. The generated nginx configuration applies the requested limit only to that route and retains the standard upstream and headers.
+- Generate new OCI ADB preset projects under `infra/pulumi`, the default location already used by `preset:sync`. Initialization and bootstrap still recognize existing projects under `pulumi`. For those projects, supply the legacy paths explicitly to `preset:sync`.
+
+  Release input verification includes the package manifest and lockfiles at the root of a declared package workspace.
+- Define shared OCI Vault runtime access defaults for edge, API worker and ARM. Provide a region-checked reader for CURRENT text and JSON bundles and a standard file plan for Kratos, PostgreSQL, TLS and agent secrets. Existing Vault resources can be retained while hosts adopt the defaults.
+- bef7cfe: Generate worker API ingress only for an explicitly configured split deployment. Set `network.workerApi` in `infra.json`, or pass `workerApi` to the OCI resource factory, with the edge IPv4 address and worker API port. The generated rule grants that edge host a single TCP port. Existing stacks using an implicit TCP 3000 rule should set the worker binding before upgrading and review their preview. Explicit legacy `workerApiSource` declarations continue to render their existing rule.
+- Provide a shared Docker publisher for immutable Platform images with registry digest verification.
+- Add `platform:web-files` to publish a built static frontend to the declared Kamal edge over SSH. The command checks the archive, preserves existing releases and supports rollback without rebuilding the image.
+
 ## 0.4.0
 
 ### Minor Changes

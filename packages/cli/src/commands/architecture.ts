@@ -1,3 +1,4 @@
+import { defaultOciPulumiDirectory } from '../presets/oci-adb/project-paths'
 import { executePlatformOperation, upPlatform } from '../platform/operations'
 import type { Command } from 'commander'
 import { startPluginDev } from '../dev'
@@ -19,9 +20,9 @@ export function registerArchitectureCommands(program: Command): void {
   program
     .command('preset:sync')
     .description('Sync non-secret OCI drift from Pulumi state back into infra.json')
-    .option('--infra <path>', 'Path to infra.json', 'infra/pulumi/infra.json')
+    .option('--infra <path>', 'Path to infra.json', `${defaultOciPulumiDirectory}/infra.json`)
     .option('--state <path>', 'Offline exported Pulumi state JSON path')
-    .option('--pulumi-dir <path>', 'Pulumi project directory', 'infra/pulumi')
+    .option('--pulumi-dir <path>', 'Pulumi project directory', defaultOciPulumiDirectory)
     .option('--stack <name>', 'Explicit Pulumi stack name')
     .option('--refresh', 'Run pulumi refresh --yes before exporting state', false)
     .option('--apply', 'Write updated non-secret fields to infra.json', false)

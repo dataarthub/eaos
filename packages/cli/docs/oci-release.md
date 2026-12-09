@@ -55,15 +55,30 @@ Frontend and API/MCP components use their declared roles. Jobs/workflows use a c
 
 ```bash
 eaos preset:init
-cd pulumi
+cd infra/pulumi
 bun install
 pulumi stack init staging
 pulumi preview
 ```
 
+Existing projects under `pulumi/` stay in place. Run `eaos preset:sync --infra pulumi/infra.json --pulumi-dir pulumi` from the Platform root for those projects.
+
 Set the actual compartment, availability domain, supported images, SSH CIDR/key, database version and storage namespace through the generated Pulumi schema. Supply database passwords as Pulumi secrets. Initialization writes source and preserves edits; preview does not apply resources.
 
-The template describes an edge host, private ARM worker, NAT/service gateways, network ACLs, protected ADB, private versioned Object Storage and Vault. The host supplies IAM, DNS/TLS and explicit existing-resource adoption. `pulumi/custom.ts` can customize arguments or add resources. Keep secret outputs out of platform JSON and receipts.
+The template describes an edge host, private ARM worker, NAT/service gateways, network ACLs, protected ADB, private versioned Object Storage and Vault. The host supplies IAM, DNS/TLS and explicit existing-resource adoption. `infra/pulumi/custom.ts` can customize arguments or add resources. Keep secret outputs out of platform JSON and receipts.
+
+Set `deployment.nginx.apiBodyLimits` when an exact API route needs a larger upload limit. For example, `{ "path": "/api/plugins/cms/media/upload", "maxMiB": 10 }` changes that endpoint while preserving its standard proxy.
+
+### Publish static Web files to the edge
+
+A frontend nginx container can mount a versioned static release directory read-only and serve its `current` subdirectory. Use the app's ordinary build and an existing SSH route to the manifest's Kamal edge. The edge must provide Python 3 and the SSH user must own the release directory.
+
+```sh
+eaos platform:web-files publish v2 --directory web/dist --remote-root /home/ubuntu/.eaos/web-files --ssh-config .ssh/config
+eaos platform:web-files rollback v1 --remote-root /home/ubuntu/.eaos/web-files --ssh-config .ssh/config
+```
+
+The publisher checks the archive on the edge and switches `current` atomically. It keeps earlier releases available for rollback and refuses to replace an existing version.
 
 ### Resolve Kamal secrets
 
@@ -77,7 +92,7 @@ await mkdir('.kamal', { recursive: true })
 await writeFile('.kamal/secrets', renderKamalSecretsScript({
   tenancyNamespace: 'example-namespace',
   username: 'operator@example.com',
-  pulumiDir: 'pulumi',
+  pulumiDir: 'infra/pulumi',
   authTokenSecretName: 'ocirAuthToken',
 }), { flag: 'wx', mode: 0o600 })
 ```
@@ -197,6 +212,16 @@ eaos up --plan
 ```
 
 `--plan` does not import host operation code. Actual execution obtains both local and shared environment locks, verifies package/config/source/lockfile hashes, then performs the selected operation. Bootstrap applies infrastructure, initializes the control DB and identity, and delivers a one-use registration code. Release installs/updates selected lifecycle releases, requires drain for active upgrades, deploys Worker → Backend → Frontend and checks readiness plus `X-EAOS-Release` against each image version. It restores only activations that the operation itself suspended, then appends a receipt. New tenants are never enabled automatically.
+
+Before deploying images, the release verifies installed Lifecycle releases under the same environment lock. An image-only maintenance command can call `verifyPlatformLifecycleRelease` from `@alneas/eaos-cli/platform` with the catalog shipped in that image and the exact backend ID. The verification reads the ledger without applying migrations or activating tenants.
+
+The regular release covers API and Web. In worker-only mode it deploys the worker and frontend and leaves the edge accessories in place. An ARM agent may remain configured in the same manifest. The plan lists it under `separateOperations`; deploy its generated Kamal configuration through the separate reviewed operation.
+
+### Generate a worker-only Kamal configuration
+
+Starting with CLI 0.5.0, set `deployment.target` to `kamal` and `deployment.kamal.worker.only` to `true` in `eaos.platform.json`. Provide the worker host, private address, and private Kratos administrator URL in that worker block. Generate the configuration with `eaos platform:generate`. The edge file manages the existing accessories and the worker file deploys the API. The worker-only API and the operations backend renderer use the same `256m` memory default.
+
+Keep host runtime bindings, such as custom startup commands and mounts, with the consuming Platform. Before adopting the generated config, compare the final host and SSH settings, published ports, memory limit, mounts, identity endpoints, and rollout settings against the current deployment.
 
 ### Supply a baseline or local Compose runtime
 

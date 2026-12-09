@@ -1,5 +1,27 @@
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import type { PluginLifecycle } from '@alneas/eaos-server/lifecycle-engine'
+
+/**
+ * Verify that a deployment's registered plugin releases match the live backend's Lifecycle ledger.
+ * @param lifecycle - Lifecycle reader using the catalog contained in the reviewed application.
+ * @param backendId - Exact backend to review.
+ * @returns Resolves after reading the ledger and confirming it can accept the application release.
+ * @throws Rejects failed or incomplete installations, release mismatches, or ledger read errors.
+ * @remarks This check performs no migrations or writes. Run inside the release lock when using the full Platform release workflow.
+ * @example
+ * import { verifyPlatformLifecycleRelease } from '@alneas/eaos-cli/platform'
+ * export function verify(reader: Parameters<typeof verifyPlatformLifecycleRelease>[0]) {
+ *   return verifyPlatformLifecycleRelease(reader, 'shared')
+ * }
+ */
+export async function verifyPlatformLifecycleRelease(lifecycle: Pick<PluginLifecycle, 'list'>, backendId: string): Promise<void> {
+  const { plugins } = await lifecycle.list({ backendId })
+  if (plugins.some(plugin => plugin.installationStatus !== 'not-installed' &&
+      (plugin.installationStatus !== 'installed' || plugin.releaseMatches !== true))) {
+    throw new Error('Lifecycle releases differ or an installation is incomplete. Reconcile the ledger before deploying.')
+  }
+}
 
 /**
  * Reviewed image version, transport and host credentials for a real image deployment.

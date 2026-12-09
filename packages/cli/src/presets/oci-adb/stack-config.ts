@@ -1,3 +1,4 @@
+import { defaultOciPulumiDirectory } from './project-paths'
 import { execFileSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -883,14 +884,14 @@ export async function syncInfraJsonFromState(
   cwd: string,
   options: SyncInfraJsonOptions = {},
 ): Promise<SyncInfraJsonResult> {
-  const infraPath = resolve(cwd, options.infraPath ?? 'infra/pulumi/infra.json')
+  const infraPath = resolve(cwd, options.infraPath ?? `${defaultOciPulumiDirectory}/infra.json`)
   const current = JSON.parse(await readFile(infraPath, 'utf8')) as OciAdbInfraJson
 
   let exportedState: PulumiStackExport
   if (options.statePath) {
     exportedState = JSON.parse(await readFile(resolve(cwd, options.statePath), 'utf8')) as PulumiStackExport
   } else {
-    const pulumiCwd = resolve(cwd, options.pulumiDir ?? 'infra/pulumi')
+    const pulumiCwd = resolve(cwd, options.pulumiDir ?? defaultOciPulumiDirectory)
     const stackArgs = options.stack ? ['--stack', options.stack] : []
     if (options.refresh) {
       execFileSync('pulumi', ['refresh', '--yes', ...stackArgs], { cwd: pulumiCwd, stdio: 'inherit' })

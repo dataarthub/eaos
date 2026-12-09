@@ -24,7 +24,7 @@ export interface KamalSecretsTemplateOptions {
    */
   authTokenSecretName?: string
       /**
-   * Pulumi working directory passed as one subprocess argument; defaults to pulumi, matching the generated OCI preset.
+   * Pulumi working directory passed as one subprocess argument; defaults to the legacy pulumi path. Pass infra/pulumi for new OCI presets.
    */
   pulumiDir?: string
 }
@@ -37,7 +37,7 @@ export interface KamalSecretsTemplateOptions {
  * @remarks Requires Kamal 2.12+ and Node.js 22+ when consumed. Nonempty host environment values take precedence: KAMAL_REGISTRY_USERNAME, KAMAL_REGISTRY_PASSWORD (then OCI_AUTH_TOKEN), ADB_CONNECT_STRING and mandatory ADB_PASSWORD. Resolved values must be nonblank single-line strings without NUL, CR or LF. Registry username can fall back to the supplied identity; token can fall back to the selected Pulumi output, and connection can fall back to bindings.databaseConnection. Pulumi reads are bounded to 30 seconds and 1 MiB each; no update is run. Missing/invalid bindings and failed lookups stop Kamal through its inline secrets extractor. Dollar signs and shell-looking secret content remain data. Database passwords are never guessed or exported from Pulumi by this template. Do not log the resolved secrets or commit them as plaintext.
  * @example
  * import { renderKamalSecretsScript } from '@alneas/eaos-cli/platform'
- * const text = renderKamalSecretsScript({ pulumiDir: 'pulumi' })
+ * const text = renderKamalSecretsScript({ pulumiDir: 'infra/pulumi' })
  */
 export function renderKamalSecretsScript(options: KamalSecretsTemplateOptions = {}): string {
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw new Error('Kamal secrets: invalid options')

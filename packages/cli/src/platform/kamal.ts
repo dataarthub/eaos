@@ -6,6 +6,7 @@ import type { ServiceDefinition } from './render'
 const kamalDefaults = {
   sshPort: 22,
   arch: 'amd64',
+  apiMemory: '256m',
   registry: {
     usernameSecret: 'KAMAL_REGISTRY_USERNAME',
     passwordSecret: 'KAMAL_REGISTRY_PASSWORD',
@@ -371,6 +372,18 @@ function appImage(value: string) {
 const serialize = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
 const prefix = '.eaos/generated/platform'
 
+function kamalRegistry(server: string, username?: string | null, password?: string | null) {
+  return {
+    server,
+    username: [username ?? kamalDefaults.registry.usernameSecret],
+    password: [password ?? kamalDefaults.registry.passwordSecret],
+  }
+}
+
+function kamalWebServers(host: string, networkAlias: string, options: Record<string, string | string[] | number> = {}) {
+  return { web: { hosts: [host], proxy: false, options: { 'network-alias': networkAlias, ...options } } }
+}
+
 /**
  * Render role-specific Kamal configuration and operation metadata from validated deployment settings.
  * @param config - Resolved platform ports, domain and runtime configuration.
@@ -402,7 +415,7 @@ external: boolean }, workerImageValue?: string, agentImageValue?: string): Recor
   const agentImage = agentImageValue === undefined ? undefined : appImage(agentImageValue)
   if (backendImage.server !== frontendImage.server || (workerImage && workerImage.server !== backendImage.server) || (agentImage && agentImage.server !== backendImage.server)) fail('Kamal application images must use the same registry in this exporter')
   const runtime: Record<string, string> = { EAOS_KRATOS_RUNTIME_CONFIG: settings.runtimeFiles.kratosConfig, EAOS_KRATOS_DB_PASSWORD_FILE: settings.runtimeFiles.databasePassword, EAOS_TLS_DIRECTORY: settings.runtimeFiles.tlsDirectory }
-  const registry = { server: backendImage.server, username: [settings.registry.usernameSecret], password: [settings.registry.passwordSecret] }
+  const registry = kamalRegistry(backendImage.server, settings.registry.usernameSecret, settings.registry.passwordSecret)
   const accessories = Object.fromEntries(definitions.filter(service => service.role === 'accessory').map(service => {
     const defaultEnv = {}
     const clearEnv = service.environment ? { ...defaultEnv, ...service.environment } : (Object.keys(defaultEnv).length ? defaultEnv : undefined)
@@ -430,13 +443,20 @@ external: boolean }, workerImageValue?: string, agentImageValue?: string): Recor
   }
   const names = [...(!settings.worker?.only ? [settings.services.backend] : []), settings.services.frontend, ...(settings.worker ? [settings.worker.service] : []), ...(settings.agentRuntime ? [settings.agentRuntime.service] : []), ...Object.keys(accessories).map(name => `${settings.services.backend}-${name}`)]
   if (new Set(names).size !== names.length) fail('Kamal service/container names collide')
-  const application = (service: ServiceDefinition, name: string, image: ReturnType<typeof appImage>, placement: { host: string; arch: 'amd64' | 'arm64'; ssh: { user: string; port: number } } = settings, environment: Record<string, string> | undefined = service.environment) => ({
-    minimum_version: '2.12.0', service: name, image: image.image, registry,
-    servers: { web: { hosts: [placement.host], proxy: false, options: { 'network-alias': service.name, ...(settings.worker && placement.host === settings.worker.host ? { publish: [settings.worker.privateAddress + ':' + config.services.backend.port + ':' + config.services.backend.port] } : {}) } } },
-    ssh: placement.ssh, builder: { arch: placement.arch, args: { KAMAL_SERVICE: name } },
-    env: environment ? { clear: environment } : undefined,
-    'x-eaos-image': { reference: service.image, version: image.tag, deployMode: 'prebuilt; use --skip-push and this --version' },
-  })
+  const application = (service: ServiceDefinition, name: string, image: ReturnType<typeof appImage>, placement: { host: string; arch: 'amd64' | 'arm64'; ssh: { user: string; port: number } } = settings, environment: Record<string, string> | undefined = service.environment) => {
+    const worker = settings.worker?.host === placement.host ? settings.worker : undefined
+    const port = config.services.backend.port
+    return {
+      minimum_version: '2.12.0', service: name, image: image.image, registry,
+      servers: kamalWebServers(placement.host, service.name, {
+        ...(worker?.only ? { memory: kamalDefaults.apiMemory } : {}),
+        ...(worker ? { publish: [`${worker.privateAddress}:${port}:${port}`] } : {}),
+      }),
+      ssh: placement.ssh, builder: { arch: placement.arch, args: { KAMAL_SERVICE: name } },
+      env: environment ? { clear: environment } : undefined,
+      'x-eaos-image': { reference: service.image, version: image.tag, deployMode: 'prebuilt; use --skip-push and this --version' },
+    }
+  }
   const backendPath = `${prefix}/kamal-backend.yml`, frontendPath = `${prefix}/kamal-frontend.yml`, workerPath = `${prefix}/kamal-worker.yml`
   const kamal = (file: string, ...args: string[]) => ['kamal', ...args, '--config-file', file, '--skip-hooks']
   const migration = definitions.find(service => service.role === 'migration')!
@@ -465,12 +485,11 @@ external: boolean }, workerImageValue?: string, agentImageValue?: string): Recor
       service: agent.service,
       image: agentImage.image,
       registry,
-      servers: { web: { hosts: [agent.host], proxy: false, options: {
-        'network-alias': 'eaos-agent-runtime',
+      servers: kamalWebServers(agent.host, 'eaos-agent-runtime', {
         publish: [`${agent.port}:${agent.port}`],
         'health-cmd': `curl --fail --silent --show-error --insecure https://127.0.0.1:${agent.port}/health`,
         'health-interval': '10s', 'health-timeout': '5s', 'health-retries': 6,
-      } } },
+      }),
       ssh: agent.ssh,
       builder: { arch: agent.arch },
       env: {
@@ -725,11 +744,7 @@ export function renderOperationsKamalConfig(
 ): Record<string, unknown> {
   validateOperationsDeployment(deployment)
 
-  const registry = {
-    server: deployment.registry,
-    username: [deployment.registrySecrets?.username ?? kamalDefaults.registry.usernameSecret],
-    password: [deployment.registrySecrets?.password ?? kamalDefaults.registry.passwordSecret],
-  }
+  const registry = kamalRegistry(deployment.registry, deployment.registrySecrets?.username, deployment.registrySecrets?.password)
   const sshBase = {
     user: deployment.sshUser ?? 'ubuntu',
     port: deployment.sshPort ?? kamalDefaults.sshPort,
@@ -745,16 +760,7 @@ export function renderOperationsKamalConfig(
       registry,
       boot: { limit: f.bootLimit ?? 1 },
       retain_containers: f.retainContainers ?? 2,
-      servers: {
-        web: {
-          hosts: [deployment.host],
-          proxy: false,
-          options: {
-            'network-alias': service,
-            memory: f.memory ?? '30m',
-          },
-        },
-      },
+      servers: kamalWebServers(deployment.host, service, { memory: f.memory ?? '30m' }),
       volumes: f.volumes ?? [],
       builder: {
         local: true,
@@ -780,17 +786,10 @@ export function renderOperationsKamalConfig(
     service: deployment.service,
     image: deployment.repository,
     registry,
-    servers: {
-      web: {
-        hosts: [deployment.host],
-        proxy: false,
-        options: {
-          'network-alias': deployment.service,
-          memory: deployment.memory ?? '256m',
-          ...(options.hostEnvFile ? { 'env-file': options.hostEnvFile } : {}),
-        },
-      },
-    },
+    servers: kamalWebServers(deployment.host, deployment.service, {
+      memory: deployment.memory ?? kamalDefaults.apiMemory,
+      ...(options.hostEnvFile ? { 'env-file': options.hostEnvFile } : {}),
+    }),
     builder: {
       local: true,
       dockerfile: 'Dockerfile',
