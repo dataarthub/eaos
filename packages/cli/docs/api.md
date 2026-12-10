@@ -27,6 +27,7 @@ tags: ["api", "generated"]
 | `@alneas/eaos-cli/platform/deployment-status` | Typed public export |
 | `@alneas/eaos-cli/platform` | Typed public export |
 | `@alneas/eaos-cli/platform/kamal-secrets` | Typed public export |
+| `@alneas/eaos-cli/platform/worker-kamal` | Typed public export |
 | `@alneas/eaos-cli/platform/kamal` | Typed public export |
 | `@alneas/eaos-cli/platform/packages` | Typed public export |
 | `@alneas/eaos-cli/platform/render` | Typed public export |
@@ -2798,6 +2799,165 @@ declare const generatedStart = "<!-- eaos:generated:start -->";
 ### See also
 
 [agentDocumentNext](#api-agentDocumentNext) for the canonical usage example and runtime requirements.
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-GeneratedWorkerKamalConfig"></a>
+
+## [INTERFACE] `GeneratedWorkerKamalConfig`
+
+Worker configuration emitted by platform generation. Pass it to [renderWorkerKamalConfig](#api-renderWorkerKamalConfig).
+
+Imports: `@alneas/eaos-cli/platform/worker-kamal`.
+
+### Signature
+
+```typescript
+interface GeneratedWorkerKamalConfig {
+    service: string;
+    image: string;
+    registry: {
+        server: string;
+        username: string[];
+        password: string[];
+    };
+    ssh: {
+        user: string;
+        port: number;
+    };
+    builder: Record<string, unknown>;
+    servers: {
+        web: {
+            hosts: string[];
+            options: Record<string, unknown>;
+        };
+    };
+    env: {
+        clear: Record<string, string | number>;
+        secret?: string[];
+    };
+    minimum_version?: string;
+    'x-eaos-image'?: unknown;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `service` | `string` | Yes | Kamal service name. |
+| `image` | `string` | Yes | Image repository without its release tag. |
+| `registry` | `{     server: string;     username: string[];     password: string[]; }` | Yes | Registry and credential binding names. |
+| `ssh` | `{     user: string;     port: number; }` | Yes | Generated SSH user and port. |
+| `builder` | `Record<string, unknown>` | Yes | Docker builder settings. |
+| `servers` | `{     web: {         hosts: string[];         options: Record<string, unknown>;     }; }` | Yes | Worker host and Docker options. |
+| `env` | `{     clear: Record<string, string \| number>;     secret?: string[]; }` | Yes | Worker runtime environment. |
+| `minimum_version` | `string` | No | Minimum Kamal version from the generated settings. |
+| `'x-eaos-image'` | `unknown` | No | Internal Framework image metadata. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### Public members
+
+#### `service`
+
+Kamal service name.
+
+
+#### `image`
+
+Image repository without its release tag.
+
+
+#### `registry`
+
+Registry and credential binding names.
+
+
+#### `registry.server`
+
+Registry hostname.
+
+
+#### `registry.username`
+
+Environment binding names for the registry username.
+
+
+#### `registry.password`
+
+Environment binding names for the registry password.
+
+
+#### `ssh`
+
+Generated SSH user and port.
+
+
+#### `ssh.user`
+
+SSH login user selected by platform generation.
+
+
+#### `ssh.port`
+
+SSH port selected by platform generation.
+
+
+#### `builder`
+
+Docker builder settings.
+
+
+#### `servers`
+
+Worker host and Docker options.
+
+
+#### `servers.web`
+
+Kamal role that runs the worker API.
+
+
+#### `servers.web.hosts`
+
+SSH hosts generated for this role.
+
+
+#### `servers.web.options`
+
+Generated Docker options for the role.
+
+
+#### `env`
+
+Worker runtime environment.
+
+
+#### `env.clear`
+
+Non-secret container environment values.
+
+
+#### `env.secret`
+
+Names of runtime secret bindings.
+
+
+#### `minimum_version`
+
+Minimum Kamal version from the generated settings.
+
+
+#### `'x-eaos-image'`
+
+Internal Framework image metadata.
+
+
 
 ### Example
 
@@ -11054,6 +11214,85 @@ import { renderPlatform } from '@alneas/eaos-cli/platform/render'
 export function renderHost(...args: Parameters<typeof renderPlatform>) { return renderPlatform(...args) }
 ```
 
+<a id="api-renderWorkerKamalConfig"></a>
+
+## [FUNCTION] `renderWorkerKamalConfig`
+
+Assemble deployable Kamal configuration from the generated worker definition.
+
+Imports: `@alneas/eaos-cli/platform/worker-kamal`.
+
+### Signature
+
+```typescript
+declare function renderWorkerKamalConfig(generated: GeneratedWorkerKamalConfig, operations?: WorkerKamalOperations): {
+    ssh: {
+        user: string;
+        port: number;
+        config?: string[];
+        keys?: string[];
+        keys_only?: boolean;
+    };
+    builder: Record<string, unknown>;
+    servers: {
+        web: {
+            options: {
+                [x: string]: unknown;
+            };
+            hosts: string[];
+        };
+    };
+    env: {
+        clear: Record<string, string | number>;
+        secret?: string[];
+    };
+    volumes?: string[] | undefined;
+    deploy_timeout?: number | undefined;
+    minimum_version?: string | undefined;
+    service: string;
+    image: string;
+    registry: {
+        server: string;
+        username: string[];
+        password: string[];
+    };
+};
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `generated` | `GeneratedWorkerKamalConfig` | Yes | Framework output from `kamal-worker.yml`. |
+| `operations` | `WorkerKamalOperations` | No | Trusted host-specific operational settings. |
+
+### Returns
+
+`{     ssh: {         user: string;         port: number;         config?: string[];         keys?: string[];         keys_only?: boolean;     };     builder: Record<string, unknown>;     servers: {         web: {             options: {                 [x: string]: unknown;             };             hosts: string[];         };     };     env: {         clear: Record<string, string \| number>;         secret?: string[];     };     volumes?: string[] \| undefined;     deploy_timeout?: number \| undefined;     minimum_version?: string \| undefined;     service: string;     image: string;     registry: {         server: string;         username: string[];         password: string[];     }; }`
+
+Kamal worker configuration with generated placement and operator bindings.
+
+### Remarks
+
+The caller supplies runtime secret references and decides how to resolve them. This function does not read files or deploy containers.
+
+### Example
+
+```typescript
+import { renderWorkerKamalConfig } from '@alneas/eaos-cli/platform/worker-kamal'
+
+const configuration = renderWorkerKamalConfig({
+  service: 'example-api',
+  image: 'registry.example.com/example-api',
+  registry: { server: 'registry.example.com', username: ['KAMAL_REGISTRY_USERNAME'], password: ['KAMAL_REGISTRY_PASSWORD'] },
+  ssh: { user: 'ubuntu', port: 22 },
+  builder: { arch: 'amd64' },
+  servers: { web: { hosts: ['worker.example.com'], options: { memory: '256m' } } },
+  env: { clear: { NODE_ENV: 'production' } },
+}, { ssh: { config: ['.ssh/config'] } })
+console.log(configuration.ssh)
+```
+
 <a id="api-ResolvedComputeNode"></a>
 
 ## [INTERFACE] `ResolvedComputeNode`
@@ -12183,6 +12422,54 @@ Rejects startup errors, termination or a nonzero exit status.
 ```typescript
 import { runOperation } from '@alneas/eaos-cli/platform/operations'
 export function checkDocker(cwd: string) { return runOperation('docker', ['version'], { cwd }) }
+```
+
+<a id="api-runWorkerImagePreflight"></a>
+
+## [FUNCTION] `runWorkerImagePreflight`
+
+Run a check in a fresh read-only container on a reviewed worker.
+
+Imports: `@alneas/eaos-cli/platform/deploy`.
+
+### Signature
+
+```typescript
+declare function runWorkerImagePreflight(options: WorkerImagePreflightOptions, execute?: (args: string[], input?: string) => void): void;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options` | `WorkerImagePreflightOptions` | Yes | Trusted SSH configuration, immutable image, command, and runtime bindings. |
+| `execute` | `(args: string[], input?: string) => void` | No | Optional execution adapter for testing; defaults to OpenSSH. |
+
+### Returns
+
+`void`
+
+Nothing after the check exits successfully.
+
+### Remarks
+
+The worker pulls the recorded digest and removes the container on exit. Optional registry credentials go over stdin to a temporary Docker config. The host supplies secret references and is responsible for the check command's behavior.
+
+### Errors and rejections
+
+Rejects invalid inputs, a failed check, or an SSH timeout. Subprocess output is omitted.
+
+### Example
+
+```typescript
+import { runWorkerImagePreflight } from '@alneas/eaos-cli/platform/deploy'
+export function verifyWorker(repoDigest: string) {
+  runWorkerImagePreflight({
+    host: 'worker.example.com', sshArgs: ['-F', '.ssh/config'],
+    repoDigest, command: ['bun', 'dist/check-release.js'],
+    bindings: { NODE_ENV: 'production' },
+  })
+}
 ```
 
 <a id="api-safePath"></a>
@@ -13657,6 +13944,217 @@ Rejects invalid registrations, runtime/lifecycle mismatches, hash failures or in
 import { verifyPlatformPackages } from '@alneas/eaos-cli/platform'
 export function verifyHost(root: string, packages: Parameters<typeof verifyPlatformPackages>[1]) { return verifyPlatformPackages(root, packages) }
 ```
+
+<a id="api-WorkerImagePreflightOptions"></a>
+
+## [INTERFACE] `WorkerImagePreflightOptions`
+
+Inputs for a read-only worker container check. See [runWorkerImagePreflight](#api-runWorkerImagePreflight).
+
+Imports: `@alneas/eaos-cli/platform/deploy`.
+
+### Signature
+
+```typescript
+interface WorkerImagePreflightOptions {
+    host: string;
+    sshArgs: readonly string[];
+    repoDigest: string;
+    command: readonly string[];
+    bindings: Readonly<Record<string, string | number>>;
+    cwd?: string;
+    processEnv?: NodeJS.ProcessEnv;
+    registry?: {
+        username: string;
+        password: string;
+    };
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `host` | `string` | Yes | Reviewed worker SSH alias or hostname. |
+| `sshArgs` | `readonly string[]` | Yes | Trusted host-specific OpenSSH options, without the destination or command. |
+| `repoDigest` | `string` | Yes | Full repository reference pinned to a SHA-256 image digest. |
+| `command` | `readonly string[]` | Yes | Trusted command and arguments to run in the image. |
+| `bindings` | `Readonly<Record<string, string \| number>>` | Yes | Non-secret runtime bindings, such as Vault references. |
+| `cwd` | `string` | No | Host working directory for relative SSH paths. |
+| `processEnv` | `NodeJS.ProcessEnv` | No | Environment for the local SSH process. |
+| `registry` | `{     username: string;     password: string; }` | No | Optional login for the registry named in the digest. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### Public members
+
+#### `host`
+
+Reviewed worker SSH alias or hostname.
+
+
+#### `sshArgs`
+
+Trusted host-specific OpenSSH options, without the destination or command.
+
+
+#### `repoDigest`
+
+Full repository reference pinned to a SHA-256 image digest.
+
+
+#### `command`
+
+Trusted command and arguments to run in the image.
+
+
+#### `bindings`
+
+Non-secret runtime bindings, such as Vault references.
+
+
+#### `cwd`
+
+Host working directory for relative SSH paths.
+
+
+#### `processEnv`
+
+Environment for the local SSH process.
+
+
+#### `registry`
+
+Optional login for the registry named in the digest.
+
+
+#### `registry.username`
+
+Username passed to Docker login.
+
+
+#### `registry.password`
+
+Password passed via stdin and omitted from diagnostics.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-WorkerKamalOperations"></a>
+
+## [INTERFACE] `WorkerKamalOperations`
+
+Host-owned settings passed to [renderWorkerKamalConfig](#api-renderWorkerKamalConfig).
+
+Imports: `@alneas/eaos-cli/platform/worker-kamal`.
+
+### Signature
+
+```typescript
+interface WorkerKamalOperations {
+    ssh?: {
+        user?: string;
+        port?: number;
+        config?: string[];
+        keys?: string[];
+        keys_only?: boolean;
+    };
+    builder?: Record<string, unknown>;
+    env?: GeneratedWorkerKamalConfig['env'];
+    serverOptions?: Record<string, string>;
+    volumes?: string[];
+    deployTimeout?: number;
+    minimumVersion?: string | null;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `ssh` | `{     user?: string;     port?: number;     config?: string[];     keys?: string[];     keys_only?: boolean; }` | No | SSH configuration and identity paths to apply to the generated SSH settings. |
+| `builder` | `Record<string, unknown>` | No | Complete builder settings for this host when it supplies its own build context. |
+| `env` | `GeneratedWorkerKamalConfig['env']` | No | Complete runtime environment when the host supplies its own bindings. |
+| `serverOptions` | `Record<string, string>` | No | Additional worker Docker options such as a site-specific memory limit. |
+| `volumes` | `string[]` | No | Container volume bindings. |
+| `deployTimeout` | `number` | No | Maximum wait for the deployment startup in seconds. |
+| `minimumVersion` | `string \| null` | No | Explicit version requirement, or null to omit the generated requirement. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### Public members
+
+#### `ssh`
+
+SSH configuration and identity paths to apply to the generated SSH settings.
+
+
+#### `ssh.user`
+
+Override the generated SSH login user.
+
+
+#### `ssh.port`
+
+Override the generated SSH port.
+
+
+#### `ssh.config`
+
+SSH configuration file paths used by Kamal.
+
+
+#### `ssh.keys`
+
+Identity file paths used by Kamal.
+
+
+#### `ssh.keys_only`
+
+Ask the SSH client to use only the configured identities.
+
+
+#### `builder`
+
+Complete builder settings for this host when it supplies its own build context.
+
+
+#### `env`
+
+Complete runtime environment when the host supplies its own bindings.
+
+
+#### `serverOptions`
+
+Additional worker Docker options such as a site-specific memory limit.
+
+
+#### `volumes`
+
+Container volume bindings.
+
+
+#### `deployTimeout`
+
+Maximum wait for the deployment startup in seconds.
+
+
+#### `minimumVersion`
+
+Explicit version requirement, or null to omit the generated requirement.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
 <a id="api-writeContractBaseline"></a>
 
