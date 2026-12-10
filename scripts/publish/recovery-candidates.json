@@ -94,6 +94,6 @@
       "runId": 48455160844,
       "sha256": "8aa8060f3579e0f2f79e8bedde75fd21c71f7d119b1c5fd902d1161348518c4f"
     },
-    "reason": "Normal release verification stopped before artifact creation when the hosted Node 24 patch advanced beyond the existing Source receipt. The staging job was skipped. Revalidate the authoritative Source receipt at the original commit and preserve the catalogued archive and GitHub Release."
+    "reason": "Normal release verification stopped before artifact creation when the hosted Node 24 patch differed from the existing Source receipt. The staging job was skipped. Revalidate the authoritative Source receipt at the original commit and preserve the catalogued archive and GitHub Release."
   }
 }
