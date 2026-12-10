@@ -82,5 +82,18 @@
       "runId": 47023908893,
       "controlCommit": "49bddb7a88f30dbe50360c24600146169ff8ee7d"
     }
+  },
+  "server-040-node-patch-recovery": {
+    "releaseId": 476093975,
+    "tag": "eaos-server-v0.4.0",
+    "tagType": "commit",
+    "tagObject": "8b024ae0b15c1c9bb13bc9e19a9fb3675a557096",
+    "commit": "8b024ae0b15c1c9bb13bc9e19a9fb3675a557096",
+    "originalRun": 48457798722,
+    "sourceCandidate": {
+      "runId": 48455160844,
+      "sha256": "8aa8060f3579e0f2f79e8bedde75fd21c71f7d119b1c5fd902d1161348518c4f"
+    },
+    "reason": "Normal release verification stopped before artifact creation when the hosted Node 24 patch advanced beyond the existing Source receipt. The staging job was skipped. Revalidate the authoritative Source receipt at the original commit and preserve the catalogued archive and GitHub Release."
   }
 }
