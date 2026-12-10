@@ -18,33 +18,23 @@ The public source repository is https://github.com/dataarthub/eaos; all five
 packages target public npmjs. Local preparation never writes to a registry.
 Use the toolchain and checks in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Current release preparation
+## Plan an independent package release
 
-The unpublished candidate is Core **0.2.1** and Server, React, CLI and Plugins
-**0.3.0**. Their independent versions follow the changed owned payload and API
-impact. Appkit Core 0.2.0 and React 0.3.0 remain independent prerequisites. Pending
-Server documentation is consolidated into the existing 0.3.0 entry; it does not
-create an additional 0.3.1 release.
+Check the manifest, changelog and npm metadata for each selected package. Core,
+Server, React, CLI and Plugins have independent versions. For a CLI-only release,
+check whether the CLI's dependencies are available at versions that satisfy its
+declared ranges. Publish missing prerequisites before staging the dependent.
+Follow the Actions and OIDC workflow below for packages that already exist on npm.
 
-Prepare and verify all five archives, publish Core first, then React and Server,
-then CLI and Plugins after their required registry prerequisites are readable.
-Existing packages use the subsequent Actions/OIDC staging path below, with human
-npm approval. The generated manual-first-publication handoff is a bootstrap
-artifact and is not the publication path for this existing package set.
-
-Package-specific tags are `eaos-core-v0.2.1`, `eaos-react-v0.3.0`,
-`eaos-server-v0.3.0`, `eaos-cli-v0.3.0` and `eaos-plugins-v0.3.0`.
-Preparation creates none of these tags, no GitHub Release and no registry write.
-Before authorized publication, make the final source commit available on main
-and pass the required CI and exact archive checks for that source. Read-only
-preflight distinguishes pending candidate-internal prerequisites from unavailable
-external dependencies; a successful bootstrap report is not permission to stage
-all dependents before their prerequisites are public.
+Before publication, verify the reviewed source commit on `main` and test the
+exact archive for that commit. Read-only preflight distinguishes a pending
+candidate prerequisite from an unavailable external dependency.
 
 ## Step-by-Step Implementation
 
 1. Select an explicit last-release baseline per package and inspect accumulated
-   Changesets plus runtime dependency impact. The current published baseline is each owner's `eaos-<owner>-v0.2.0` tag; the aggregate `v0.1.0` is historical.
+   Changesets plus runtime dependency impact. Use each owner's latest relevant
+   published package tag as its baseline. The aggregate `v0.1.0` is historical.
    Review accumulated changes independently for each owner; the three former plugin
    package names are not release targets.
 2. Run `bun run release:plan` to inspect versions, dependency order and required
@@ -100,13 +90,11 @@ candidate archive checksums and the specific coverage of each lane. Dependency
 owners retain responsibility for their own transitive minimums; omitted optional
 features and unexecuted lanes are not claimed as tested.
 
-The current published Appkit React 0.3.0 DataTable inserts deprecated drag-handle
-ARIA state and fails the AI draft accessibility gate. A canonical Appkit fix is
-required before this EAOS candidate can ship. A separately verified development
-archive can establish early compatibility, but a fixed Appkit release must be
-published, its minimum adopted and registry-only checks rerun before publication.
-Do not filter accessibility findings, disable dragging, patch consumer DOM or
-adopt an unpublished production dependency to bypass this prerequisite.
+When a published dependency fails the accessibility gate, fix the behavior in
+its owning package. A verified development archive can establish early
+compatibility. Before publishing EAOS, adopt the fixed published minimum and
+rerun the registry-only checks. Keep accessibility findings, dragging and
+consumer DOM behavior covered by the gate.
 
 ### Publication and external setup
 

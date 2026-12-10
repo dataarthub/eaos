@@ -14,6 +14,22 @@ tags: ["eaos", "how-to"]
 
 CLIと承認済みの配布パッケージを導入し、`oci-adb`または同義の`oci-adb-standard`を選びます。実Oracle・認証の資格情報、環境全体のlock、全instanceのdrain、固定画像とレビュー済みmigration executorはホストが用意します。以下は予約済みの例示ドメインと架空の識別子です。
 
+## 公開インポート
+
+CLIはnpmから導入し、インポート時にサブパスを指定します。後述のworker設定を組み立てる関数はCLI 0.6.0以降が必要です。
+
+```bash
+bun add @alneas/eaos-cli
+```
+
+```typescript
+import { definePlatformOperations } from '@alneas/eaos-cli/platform/operations'
+
+export const defineHostOperations = definePlatformOperations
+```
+
+Bunで実行するサーバー側のツールです。OCIの設定生成にはCLIが指定するPulumiとOCIの依存パッケージが必要です。資格情報と実際に操作を実行する処理は、利用側のホストで用意します。
+
 ## 手順
 
 `eaos.platform.json`で採用するパッケージを宣言します。
@@ -22,12 +38,14 @@ CLIと承認済みの配布パッケージを導入し、`oci-adb`または同�
 {
   "preset": "oci-adb",
   "platform": { "appName": "example-platform", "baseDomain": "example.com" },
-  "plugins": ["@example/standard-bundle"],
+  "plugins": ["@alneas/eaos-plugins/approval", "@alneas/eaos-plugins/admin"],
   "corporatePackages": [
     { "id": "example-extension", "path": "./vendor/example-extension", "tenants": ["example-tenant"] }
   ]
 }
 ```
+
+標準プラグインは `@alneas/eaos-plugins` を一度インストールし、`/approval`、`/field-customization`、`/admin` の中から必要なものを選びます。各サブパスはモジュールを選択するための名前です。公開前の版を使う場合は、チェックサムで検証済みのアーカイブを使います。
 
 各パッケージの`./deployment.json`には、資産のSHA-256、runtime、Lifecycle bundle、componentとtaskを記録します。検査はruntime factoryを実行しません。`loadRegisteredPlatformModules`にはホストが検証したtenant一覧とbindingsを渡します。`stagePlatformPackages`が作る検証済みtreeと固定したruntime依存をまとめて配布してください。
 
@@ -80,6 +98,29 @@ eaos up --plan
 `--plan`はホスト操作コードをimportしません。実操作はlocal/shared環境lockを取得し、配布物・設定・ソース・lockfileのhashを確認してから進めます。bootstrapはインフラ、制御DB、認証と単回登録コード配信を行います。releaseは選択したLifecycleを導入・更新し、有効な機能のupgradeにはdrainを必須とします。Worker→Backend→Frontendを展開し、readinessと`X-EAOS-Release`を各画像版に照合します。操作自身が停止した有効状態だけを復元し、完了記録を追記します。新規tenantの自動有効化は行いません。
 
 通常のリリースはAPIとWebを対象にします。workerのみでAPIを稼働する構成では、workerとfrontendを配備し、edgeの付属サービスはそのまま稼働します。同じmanifestにARMエージェントを設定した場合、計画の `separateOperations` に表示されます。ARMの配備には生成済みのKamal設定を使い、個別に確認して実行します。
+
+### worker専用のKamal設定を生成する
+
+CLI 0.5.0以降では、`eaos.platform.json` の `deployment.target` を `kamal` にし、`deployment.kamal.worker.only` を `true` にします。同じworker設定にホスト、プライベートアドレス、Kratosの管理用URLを指定します。edgeの設定は既存の付属サービスを管理し、workerの設定はAPIを配備します。APIのメモリ上限の既定値は `256m` です。
+
+ホスト側のスクリプトで最終設定を組み立てるには、Platformのルートで `eaos platform:generate` を実行します。以下を同じ場所に `worker-config.ts` として保存し、`bun worker-config.ts` でJSON出力を確認してください。既存のSSH設定、マウント、実行時の設定は利用側のPlatformに置きます。
+
+```typescript
+import { readFileSync } from 'node:fs'
+import { renderWorkerKamalConfig, type GeneratedWorkerKamalConfig } from '@alneas/eaos-cli/platform/worker-kamal'
+
+const generated: GeneratedWorkerKamalConfig = JSON.parse(
+  readFileSync('.eaos/generated/platform/kamal-worker.yml', 'utf8'),
+)
+const config = renderWorkerKamalConfig(generated, { ssh: { config: ['.ssh/config'] } })
+console.log(JSON.stringify(config, null, 2))
+```
+
+関数は配備先とレジストリの参照を引き継ぎ、生成用の内部イメージ情報を除きます。`builder` や `env` を渡す場合は、それぞれ設定全体を渡してください。導入前にホスト、SSH、イメージ、レジストリの参照、公開ポート、メモリ上限、マウント、認証の接続先、配備時の設定を現行と照合します。このスクリプトは設定を生成するだけです。
+
+### 配備前に公開済みのworkerイメージを確認する
+
+`@alneas/eaos-cli/platform/deploy` の `runWorkerImagePreflight` に、配布記録の完全なダイジェストとホスト側のSSH設定を渡すと、配備前に確認コマンドを実行できます。記録したダイジェストを毎回取得し、書き込み可能な一時ディレクトリを持つ読み取り専用コンテナで確認します。実行時のシークレット値は既存のSecret管理に置きます。レジストリ認証が必要な場合はSSHの標準入力で渡し、一時Docker設定を使用します。確認に失敗した場合は、稼働中の版を維持します。
 
 ### Baselineとローカル実行を接続する
 

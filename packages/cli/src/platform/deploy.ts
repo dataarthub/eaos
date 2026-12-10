@@ -157,3 +157,5 @@ export async function deployPlatformImage(options: PlatformImageDeployOptions): 
   } finally { remote(plan.lock_release) }
 }
 function quote(value:string):string { return "'"+value.replaceAll("'", "'\\''")+"'" }
+
+export { runWorkerImagePreflight, type WorkerImagePreflightOptions } from './worker-preflight'

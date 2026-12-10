@@ -1,5 +1,17 @@
 # @alneas/eaos-cli
 
+## 0.6.0
+
+### Minor Changes
+
+- Add `renderWorkerKamalConfig` at `@alneas/eaos-cli/platform/worker-kamal`. Hosts can assemble the final API worker configuration from Framework output and supply their own SSH settings, Docker options, mounts, and environment bindings. Existing generation commands and worker defaults are unchanged. Before adopting the helper, render both configurations locally and compare placement, ports, memory, and host bindings.
+
+- Add `runWorkerImagePreflight` to the existing `@alneas/eaos-cli/platform/deploy` entrypoint. Run a reviewed command on the worker in a read-only container pulled by digest, with optional temporary registry login over stdin.
+
+### Documentation
+
+- Align the English and Japanese OCI guide examples and document the worker configuration review. Align the installation instructions with the 0.6 release series and document caller responsibility for administrative ingress CIDRs.
+
 ## 0.5.0
 
 ### Minor Changes
