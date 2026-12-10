@@ -1,9 +1,11 @@
 // Trusted completion resolves original run/attempt/artifact identity; downloaded data is never executed.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { releaseTarget } from './context.mjs';
+import { authoritative, github } from '../workflow-supply/public/evidence.mjs';
 import {resolveRecovery,recoveryId} from './recovery.mjs';
 export const repository = 'dataarthub/eaos';
 const workflow = '.github/workflows/publish.yml';
@@ -137,6 +139,34 @@ export async function resolveDispatch(input, { request = githubRequest, assertIn
   return evidence;
 }
 
+// Choose an installer input only. The writer still authenticates the full
+// receipt and compares its execution identity before allowing registry writes.
+export async function sourceRuntime(commit, { request, readArtifact } = github(repository)) {
+  assert.match(commit, /^[a-f0-9]{40}$/);
+  const query = new URLSearchParams({ event: 'push', branch: 'main', per_page: '100', head_sha: commit });
+  const runs = await request('/actions/workflows/ci.yml/runs?' + query);
+  assert(Array.isArray(runs.workflow_runs) && runs.workflow_runs.length <= 100, 'Invalid Source run list');
+  const run = runs.workflow_runs
+    .filter(candidate => authoritative(candidate, repository) && candidate.head_sha === commit)
+    .sort((left, right) => right.id - left.id)[0];
+  assert(run?.status === 'completed' && run.conclusion === 'success', 'Latest exact Source quality did not pass');
+  assert(Number.isSafeInteger(run.id) && run.id > 0 && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0);
+  const list = await request(`/actions/runs/${run.id}/artifacts?per_page=100`);
+  assert(Array.isArray(list.artifacts) && list.artifacts.length <= 100, 'Invalid Source artifacts');
+  const name = `source-evidence-node24-${commit}-${run.id}-${run.run_attempt}`;
+  const matches = list.artifacts.filter(item => item.name === name);
+  assert.equal(matches.length, 1, 'Expected a single exact Source receipt');
+  const artifact = matches[0];
+  assert(artifact.expired === false && Date.parse(artifact.expires_at) > Date.now()
+    && artifact.workflow_run?.id === run.id && artifact.workflow_run?.head_sha === commit, 'Source receipt is stale or mismatched');
+  const receipt = await readArtifact(artifact);
+  assert(receipt.schemaVersion === 1 && receipt.repository === repository && receipt.sha === commit
+    && receipt.run === run.id && receipt.attempt === run.run_attempt && receipt.status === 'passed', 'Source receipt identity changed');
+  const node = receipt.identity?.node;
+  assert(receipt.identity?.nodeMajor === 24 && typeof node === 'string' && /^v24\.[0-9]{1,3}\.[0-9]{1,3}$/.test(node), 'Expected an exact Node 24 patch version');
+  return node.slice(1);
+}
+
 export function assertCompletionContext(env) {
   assert.equal(env.GITHUB_ACTIONS, 'true'); assert.equal(env.GITHUB_REPOSITORY, repository);
   assert.equal(env.GITHUB_EVENT_NAME, 'workflow_dispatch'); assert.equal(env.GITHUB_REF, 'refs/heads/main');
@@ -148,6 +178,9 @@ async function main() {
   await writeFile('.verification/resolved-release.json', JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
   const { appendFile } = await import('node:fs/promises');
   assert(process.env.GITHUB_OUTPUT);
-  await appendFile(process.env.GITHUB_OUTPUT, `run=${evidence.runId}\nartifact=${evidence.artifactId}\ncommit=${evidence.commit}\n`);
+  const numericCompletion = /^[1-9]\d*$/.test(process.env.STAGED_RUN);
+  const sourceAdapter = spawnSync('git', ['cat-file', '-e', evidence.commit + ':.github/workflow-adapter.json'], { stdio: 'ignore' });
+  const node = numericCompletion && sourceAdapter.status === 0 ? await sourceRuntime(evidence.commit) : '';
+  await appendFile(process.env.GITHUB_OUTPUT, `run=${evidence.runId}\nartifact=${evidence.artifactId}\ncommit=${evidence.commit}\nnode=${node}\n`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(() => { console.error('Original staging evidence or npm inspection unavailable or invalid; no writes permitted.'); process.exitCode = 1; });

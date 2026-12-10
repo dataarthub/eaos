@@ -226,6 +226,10 @@ Check current channels before writes and never move a newer channel backwards.
    gh workflow run publish.yml --ref main -f staged_run=ORIGINAL_SUCCESSFUL_STAGE_RUN_ID
    ```
 
+   Completion for releases with current Source evidence uses the exact Node patch
+   recorded for the original source before revalidating the full evidence. A
+   hosted runner's cached patch version does not choose the completion runtime.
+
    Recover only the original successful run and unexpired immutable artifact.
    Changed attempts, moved tags, expired evidence, conflicting bytes or newer
    channels block writes. On an ambiguous upload/dispatch, inspect Actions and npm
