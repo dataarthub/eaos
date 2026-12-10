@@ -1,6 +1,6 @@
 {
   "name": "@alneas/eaos-server",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "description": "EAOS server public package",
@@ -308,6 +308,14 @@
     "./host": {
       "types": "./dist/host/index.d.ts",
       "import": "./dist/host/index.js"
+    },
+    "./credentials": {
+      "types": "./dist/credentials/index.d.ts",
+      "import": "./dist/credentials/index.js"
+    },
+    "./credentials/http": {
+      "types": "./dist/credentials/http.d.ts",
+      "import": "./dist/credentials/http.js"
     }
   },
   "files": [

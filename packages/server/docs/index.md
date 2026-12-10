@@ -31,11 +31,11 @@ Shared implementations keep authorization, CAS, audit and Outbox consistent. The
 
 ## Quickstart
 
-The published baseline is 0.2.0; this checkout prepares 0.3.0. The command below uses the published baseline. New Host directory/contract APIs require the matching checksum-verified candidate until 0.3.0 is published.
+The published baseline is 0.3.0. This checkout prepares 0.4.0. Use the matching checksum-verified candidate for the new credential APIs until 0.4.0 is published. The command below installs the published baseline.
 
 ### Public import
 
-Use Node.js 24 or later and the required Appkit Core 0.2.0 peer. The canonicalization example is pure and needs no database connection or credentials. Server execution later requires host-owned identity, authorization and persistence bindings. The subpath is an import target, not a separately installed package.
+Use Node.js 24 or later and the required Appkit Core ^0.2.2 peer. The canonicalization example is pure and needs no database connection or credentials. Server execution later requires host-owned identity, authorization and persistence bindings. The subpath is an import target, not a separately installed package.
 
 ```bash
 bun add @alneas/eaos-server@^0.3.0 @alneas/appkit-core@^0.2.2
@@ -49,6 +49,7 @@ console.log(canonical({ format: 1, operation: 'inspect' }))
 
 ## Next Steps
 
+- [Encrypted credential storage](guide.md#encrypted-credential-storage)
 - [Change history](https://github.com/dataarthub/eaos/blob/main/packages/server/CHANGELOG.md)
 - [Architecture and boundaries](guide.md)
 - [API reference](api.md)

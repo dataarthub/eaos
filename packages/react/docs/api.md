@@ -37,6 +37,7 @@ tags: ["api", "generated"]
 | `@alneas/eaos-react/workspace-binding` | Typed public export |
 | `@alneas/eaos-react/workspace-binding/record` | Typed public export |
 | `@alneas/eaos-react/workspace-binding/command` | Typed public export |
+| `@alneas/eaos-react/credential-settings` | Typed public export |
 | `@alneas/eaos-react/workspace-guide.json` | Packaged JSON contract/data asset; resolve this exported path with the host loader |
 | `@alneas/eaos-react/docs/user-guides/workspace.md` | Packaged Markdown guide asset; resolve this exported path with the host loader |
 
@@ -1195,6 +1196,44 @@ export async function saveReport() {
 ```
 
 
+<a id="api-createHttpCredentialClient"></a>
+
+## [FUNCTION] `createHttpCredentialClient`
+
+Create a client for the EAOS credential administration routes.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+declare function createHttpCredentialClient(baseUrl: string, options?: HttpCredentialClientOptions): CredentialSettingsClient;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `baseUrl` | `string` | Yes | Trusted credential router location, typically a same-origin path. |
+| `options` | `HttpCredentialClientOptions` | No | Optional host fetch adapter and headers. |
+
+### Returns
+
+`CredentialSettingsClient`
+
+A client for listing status, replacing credentials, and clearing them.
+
+### Remarks
+
+Requests include browser session credentials. Use the host's authenticated routes and CSRF policy.
+
+### Example
+
+```tsx
+import { createHttpCredentialClient } from "@alneas/eaos-react/credential-settings"
+const client = createHttpCredentialClient("/credentials")
+```
+
 <a id="api-createHttpPluginExecutor"></a>
 
 ## [FUNCTION] `createHttpPluginExecutor`
@@ -1990,6 +2029,490 @@ export async function readWorkspace(tenantId: string, recordId: string, client: 
 ```
 
 
+<a id="api-CredentialProviderDefinition"></a>
+
+## [INTERFACE] `CredentialProviderDefinition`
+
+Describes the fields and presentation for one configured provider.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+interface CredentialProviderDefinition {
+    id: string;
+    label: string;
+    description?: string;
+    fields: readonly CredentialProviderField[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Yes | Provider identifier used in requests. |
+| `label` | `string` | Yes | Visible provider name. |
+| `description` | `string` | No | Optional setup guidance shown next to the provider name. |
+| `fields` | `readonly CredentialProviderField[]` | Yes | Editable provider field definitions. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+CredentialSettingsWorkspace
+
+### Public members
+
+#### `id`
+
+Provider identifier used in requests.
+
+
+#### `label`
+
+Visible provider name.
+
+
+#### `description`
+
+Optional setup guidance shown next to the provider name.
+
+
+#### `fields`
+
+Editable provider field definitions.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialProviderField"></a>
+
+## [INTERFACE] `CredentialProviderField`
+
+Defines one input for a provider credential payload.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+interface CredentialProviderField {
+    key: string;
+    label: string;
+    secret?: boolean;
+    required?: boolean;
+    placeholder?: string;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `key` | `string` | Yes | Field name sent to the server. |
+| `label` | `string` | Yes | Visible label. |
+| `secret` | `boolean` | No | Render as a password input and omit from display field requests. Defaults to false. |
+| `required` | `boolean` | No | Whether saving requires a nonempty value. Defaults to false. |
+| `placeholder` | `string` | No | Optional non-sensitive input hint. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+CredentialSettingsWorkspace
+
+### Public members
+
+#### `key`
+
+Field name sent to the server.
+
+
+#### `label`
+
+Visible label.
+
+
+#### `secret`
+
+Render as a password input and omit from display field requests. Defaults to false.
+
+
+#### `required`
+
+Whether saving requires a nonempty value. Defaults to false.
+
+
+#### `placeholder`
+
+Optional non-sensitive input hint.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialSettingsClient"></a>
+
+## [INTERFACE] `CredentialSettingsClient`
+
+Defines status and write operations for credential administration.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+interface CredentialSettingsClient {
+    listSummaries(scopeId: string): Promise<CredentialSummary[]>;
+    saveEntry(input: {
+        scopeId: string;
+        provider: string;
+        values: Record<string, string>;
+        displayFields: string[];
+        expectedRevision?: number;
+    }): Promise<CredentialSummary>;
+    deleteEntry(input: {
+        scopeId: string;
+        provider: string;
+        expectedRevision?: number;
+    }): Promise<CredentialSummary | null>;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `listSummaries` | `Promise<CredentialSummary[]>` | Yes | Read summaries for a single resource. |
+| `saveEntry` | `Promise<CredentialSummary>` | Yes | Replace a whole encrypted provider payload. |
+| `deleteEntry` | `Promise<CredentialSummary \| null>` | Yes | Clear an active credential payload. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+createHttpCredentialClient
+
+### Public members
+
+#### `listSummaries`
+
+Read summaries for a single resource.
+
+Parameters:
+
+- `scopeId`: Host resource identifier.
+
+Returns: The resource summaries, possibly empty.
+
+### Errors and rejections
+
+Host authentication, validation, authorization, conflict or network failures.
+
+Example:
+
+```tsx
+import type { CredentialSettingsClient } from "@alneas/eaos-react/credential-settings"
+export async function invoke(client: CredentialSettingsClient) { return client.listSummaries("scope-a") }
+```
+
+
+#### `saveEntry`
+
+Replace a whole encrypted provider payload.
+
+Parameters:
+
+- `input`: Resource/provider, replacement values, requested non-secret display fields, and optional expected revision.
+
+Returns: The new summary.
+
+### Errors and rejections
+
+Host authentication, validation, authorization, conflict or network failures.
+
+Example:
+
+```tsx
+import type { CredentialSettingsClient } from "@alneas/eaos-react/credential-settings"
+export async function invoke(client: CredentialSettingsClient, token: string) { return client.saveEntry({ scopeId: "scope-a", provider: "provider-a", values: { token }, displayFields: [], expectedRevision: 0 }) }
+```
+
+
+#### `saveEntry.input.scopeId`
+
+Host resource identifier.
+
+
+#### `saveEntry.input.provider`
+
+Host provider identifier.
+
+
+#### `saveEntry.input.values`
+
+Complete replacement payload.
+
+
+#### `saveEntry.input.displayFields`
+
+Non-secret fields requested for masked display, subject to the server allowlist.
+
+
+#### `saveEntry.input.expectedRevision`
+
+Optional expected revision from the last read.
+
+
+#### `deleteEntry`
+
+Clear an active credential payload.
+
+Parameters:
+
+- `input`: Resource/provider and optional expected revision.
+
+Returns: The cleared summary, or null if no active record was cleared.
+
+### Errors and rejections
+
+Host authentication, validation, authorization, conflict or network failures.
+
+Example:
+
+```tsx
+import type { CredentialSettingsClient } from "@alneas/eaos-react/credential-settings"
+export async function invoke(client: CredentialSettingsClient, revision: number) { return client.deleteEntry({ scopeId: "scope-a", provider: "provider-a", expectedRevision: revision }) }
+```
+
+
+#### `deleteEntry.input.scopeId`
+
+Host resource identifier.
+
+
+#### `deleteEntry.input.provider`
+
+Host provider identifier.
+
+
+#### `deleteEntry.input.expectedRevision`
+
+Optional expected revision from the last read.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialSettingsWorkspace"></a>
+
+## [FUNCTION] `CredentialSettingsWorkspace`
+
+Render a provider settings form that accepts replacement credentials and displays masked status.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+declare function CredentialSettingsWorkspace(props: CredentialSettingsWorkspaceProps): react.JSX.Element;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `props` | `CredentialSettingsWorkspaceProps` | Yes | Host scope, provider fields, and authenticated status/write client. |
+
+### Returns
+
+`react.JSX.Element`
+
+A workspace for listing, replacing and clearing provider credentials.
+
+### Remarks
+
+Use a supported React/Appkit host with its stylesheet and theme provider.
+Save replaces all fields. The workspace never prepopulates stored values.
+
+### Example
+
+```tsx
+import { CredentialSettingsWorkspace, type CredentialSettingsWorkspaceProps } from "@alneas/eaos-react/credential-settings"
+export function Settings(props: CredentialSettingsWorkspaceProps) {
+  return <CredentialSettingsWorkspace {...props} />
+}
+```
+
+<a id="api-CredentialSettingsWorkspaceProps"></a>
+
+## [INTERFACE] `CredentialSettingsWorkspaceProps`
+
+Configures the scope, fields and authenticated client for the credential workspace.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+interface CredentialSettingsWorkspaceProps {
+    scopeId: string;
+    scopeLabel?: string;
+    providers: readonly CredentialProviderDefinition[];
+    client: CredentialSettingsClient;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `scopeId` | `string` | Yes | Host resource identifier. Changing it resets form state. |
+| `scopeLabel` | `string` | No | Optional heading. Defaults to the scope identifier. |
+| `providers` | `readonly CredentialProviderDefinition[]` | Yes | Providers and field definitions exposed by this host. |
+| `client` | `CredentialSettingsClient` | Yes | Client bound to the current authenticated host connection. Replace it on session changes to discard old form state. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+CredentialSettingsWorkspace
+
+### Public members
+
+#### `scopeId`
+
+Host resource identifier. Changing it resets form state.
+
+
+#### `scopeLabel`
+
+Optional heading. Defaults to the scope identifier.
+
+
+#### `providers`
+
+Providers and field definitions exposed by this host.
+
+
+#### `client`
+
+Client bound to the current authenticated host connection. Replace it on session changes to discard old form state.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialSummary"></a>
+
+## [INTERFACE] `CredentialSummary`
+
+Represents the server status metadata used in the credential workspace.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+interface CredentialSummary {
+    scopeId: string;
+    provider: string;
+    configured: boolean;
+    keyId: string | null;
+    maskedValues: Record<string, string>;
+    updatedAt: string;
+    updatedBy: string;
+    revision: number;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `scopeId` | `string` | Yes | Resource to which this status belongs. |
+| `provider` | `string` | Yes | Provider identifier. |
+| `configured` | `boolean` | Yes | Whether an active payload exists. |
+| `keyId` | `string \| null` | Yes | Identifier of the wrapping key, or null after clearing. |
+| `maskedValues` | `Record<string, string>` | Yes | Server-approved masked fields. |
+| `updatedAt` | `string` | Yes | Timestamp of the most recent write or clear. |
+| `updatedBy` | `string` | Yes | Verified principal that made the change. |
+| `revision` | `number` | Yes | Revision sent back for optimistic updates and clears. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+CredentialSettingsWorkspace
+
+### Public members
+
+#### `scopeId`
+
+Resource to which this status belongs.
+
+
+#### `provider`
+
+Provider identifier.
+
+
+#### `configured`
+
+Whether an active payload exists.
+
+
+#### `keyId`
+
+Identifier of the wrapping key, or null after clearing.
+
+
+#### `maskedValues`
+
+Server-approved masked fields.
+
+
+#### `updatedAt`
+
+Timestamp of the most recent write or clear.
+
+
+#### `updatedBy`
+
+Verified principal that made the change.
+
+
+#### `revision`
+
+Revision sent back for optimistic updates and clears.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
 <a id="api-DraftImpactSimulation"></a>
 
 ## [INTERFACE] `DraftImpactSimulation`
@@ -2088,6 +2611,55 @@ import { fetchVerifiedComputeAsset } from '@alneas/eaos-react/client/compute';
 export function downloadPinnedAsset(asset: { url: string; sha256: string }) { return fetchVerifiedComputeAsset(asset); }
 ```
 
+
+<a id="api-HttpCredentialClientOptions"></a>
+
+## [INTERFACE] `HttpCredentialClientOptions`
+
+Supplies request bindings for the standard credential client.
+
+Imports: `@alneas/eaos-react/credential-settings`.
+
+### Signature
+
+```typescript
+interface HttpCredentialClientOptions {
+    fetch?: typeof fetch;
+    headers?: Record<string, string>;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `fetch` | `typeof fetch` | No | Optional fetch implementation. Defaults to the browser global. |
+| `headers` | `Record<string, string>` | No | Optional host authentication or CSRF headers. Do not place provider values here. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+createHttpCredentialClient
+
+### Public members
+
+#### `fetch`
+
+Optional fetch implementation. Defaults to the browser global.
+
+
+#### `headers`
+
+Optional host authentication or CSRF headers. Do not place provider values here.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
 <a id="api-installComputeWorker"></a>
 

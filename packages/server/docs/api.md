@@ -92,6 +92,8 @@ tags: ["api", "generated"]
 | `@alneas/eaos-server/execution/chat` | Typed public export |
 | `@alneas/eaos-server/execution/tool-agent` | Typed public export |
 | `@alneas/eaos-server/host` | Typed public export |
+| `@alneas/eaos-server/credentials` | Typed public export |
+| `@alneas/eaos-server/credentials/http` | Typed public export |
 
 <a id="api-AccessFrequencyRecord"></a>
 
@@ -7552,6 +7554,52 @@ import { createCompositePluginService } from '@alneas/eaos-server/plugin-data'
 export function composite(services: Parameters<typeof createCompositePluginService>[0]) { return createCompositePluginService(services, { list: 'records' }) }
 ```
 
+<a id="api-createCredentialRouter"></a>
+
+## [FUNCTION] `createCredentialRouter`
+
+Creates a write-only HTTP router for encrypted credentials.
+
+Imports: `@alneas/eaos-server/credentials/http`.
+
+### Signature
+
+```typescript
+declare function createCredentialRouter(options: CredentialRouterOptions): hono.Hono<PluginHttpEnv, hono_types.BlankSchema, "/">;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options` | `CredentialRouterOptions` | Yes | Host store, identity resolver and optional summary field/runner configuration. |
+
+### Returns
+
+`hono.Hono<PluginHttpEnv, hono_types.BlankSchema, "/">`
+
+A Hono router with relative status, write and clear routes.
+
+### Remarks
+
+Apply the host's browser-origin/CSRF policy before mounting. Enable
+runner decrypt only on a trusted internal route with live runner authorization
+and durable audit. HTTP summaries omit display values unless the host allows the field.
+
+### Errors and rejections
+
+Invalid or missing store or identity resolver at construction.
+
+### Example
+
+```typescript
+import { Hono } from "hono"
+import { createCredentialRouter, type CredentialRouterOptions } from "@alneas/eaos-server/credentials/http"
+export function mountCredentials(host: CredentialRouterOptions) {
+  return new Hono().route("/credentials", createCredentialRouter(host))
+}
+```
+
 <a id="api-createDataContractBaseline"></a>
 
 ## [FUNCTION] `createDataContractBaseline`
@@ -8095,6 +8143,49 @@ export function pluginRoutes(runtime: LifecycleRuntime) {
 }
 ```
 
+
+<a id="api-createLocalKeyWrapper"></a>
+
+## [FUNCTION] `createLocalKeyWrapper`
+
+Creates a symmetric AES-256-GCM key wrapper for local development and tests.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+declare function createLocalKeyWrapper(masterKey: Uint8Array | string, keyId?: string): KeyWrapper;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `masterKey` | `Uint8Array \| string` | Yes | Exactly 32 bytes, supplied directly or in base64. |
+| `keyId` | `string` | No | Nonblank wrapping key ID of at most 128 characters. Defaults to local-dev-key. |
+
+### Returns
+
+`KeyWrapper`
+
+A local key wrapper for development and tests.
+
+### Remarks
+
+Production hosts inject a managed key wrapper.
+
+### Errors and rejections
+
+Rejects invalid key length or key ID. Unwrapping can reject invalid or unauthenticated data.
+
+### Example
+
+```typescript
+import { randomBytes } from "node:crypto"
+import { createLocalKeyWrapper } from "@alneas/eaos-server/credentials"
+const testWrapper = createLocalKeyWrapper(randomBytes(32))
+```
 
 <a id="api-createMcpOperationHandler"></a>
 
@@ -10035,6 +10126,444 @@ export async function selectedWorkspace(store: WorkspaceContextStore, identity: 
 }
 ```
 
+
+<a id="api-CredentialAuditEntry"></a>
+
+## [INTERFACE] `CredentialAuditEntry`
+
+Describes a credential operation without including values or encryption material.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+interface CredentialAuditEntry {
+    tenantId: string;
+    userId: string;
+    operation: 'write' | 'delete' | 'decrypt';
+    scopeId: string;
+    provider: string;
+    at: string;
+    success: boolean;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tenantId` | `string` | Yes | Verified tenant identifier. |
+| `userId` | `string` | Yes | Verified user identifier. |
+| `operation` | `'write' \| 'delete' \| 'decrypt'` | Yes | Write, clear, or successful/failed decryption attempt reported by the store. |
+| `scopeId` | `string` | Yes | Affected resource identifier. |
+| `provider` | `string` | Yes | Affected provider identifier. |
+| `at` | `string` | Yes | ISO 8601 timestamp. |
+| `success` | `boolean` | Yes | Whether the operation completed before the audit callback. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+EncryptedCredentialStore
+
+### Public members
+
+#### `tenantId`
+
+Verified tenant identifier.
+
+
+#### `userId`
+
+Verified user identifier.
+
+
+#### `operation`
+
+Write, clear, or successful/failed decryption attempt reported by the store.
+
+
+#### `scopeId`
+
+Affected resource identifier.
+
+
+#### `provider`
+
+Affected provider identifier.
+
+
+#### `at`
+
+ISO 8601 timestamp.
+
+
+#### `success`
+
+Whether the operation completed before the audit callback.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialRouterOptions"></a>
+
+## [INTERFACE] `CredentialRouterOptions`
+
+Binds credential routes to the host identity and field policies.
+
+Imports: `@alneas/eaos-server/credentials/http`.
+
+### Signature
+
+```typescript
+interface CredentialRouterOptions {
+    store: EncryptedCredentialStore;
+    resolvePrincipal(c: Context): Promise<PluginPrincipal | null>;
+    allowRunnerDecryptRoute?: boolean;
+    displayFields?: (principal: PluginPrincipal, scope: CredentialScope) => readonly string[];
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `store` | `EncryptedCredentialStore` | Yes | Encrypted store with live authorization for every operation. |
+| `resolvePrincipal` | `Promise<PluginPrincipal \| null>` | Yes | Resolve an authenticated current principal independently for each request. |
+| `allowRunnerDecryptRoute` | `boolean` | No | Optional opt-in for trusted internal runner endpoints. |
+| `displayFields` | `(principal: PluginPrincipal, scope: CredentialScope) => readonly string[]` | No | Lists the host-approved non-secret summary fields for the authenticated scope. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+createCredentialRouter
+
+### Public members
+
+#### `store`
+
+Encrypted store with live authorization for every operation.
+
+
+#### `resolvePrincipal`
+
+Resolve an authenticated current principal independently for each request.
+
+Parameters:
+
+- `c`: Hono context for the authenticated request.
+
+Returns: A verified tenant principal or null for unauthenticated requests.
+
+Example:
+
+```typescript
+import type { CredentialRouterOptions } from "@alneas/eaos-server/credentials/http"
+export const anonymous: CredentialRouterOptions["resolvePrincipal"] = async () => null
+```
+
+
+#### `allowRunnerDecryptRoute`
+
+Optional opt-in for trusted internal runner endpoints.
+
+Default: `false`.
+
+
+#### `displayFields`
+
+Lists the host-approved non-secret summary fields for the authenticated scope.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialScope"></a>
+
+## [INTERFACE] `CredentialScope`
+
+Identifies a provider record within the authenticated tenant.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+interface CredentialScope {
+    scopeId: string;
+    provider: string;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `scopeId` | `string` | Yes | Host resource identifier, up to 128 supported identifier characters. |
+| `provider` | `string` | Yes | Host provider identifier, up to 128 supported identifier characters. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+EncryptedCredentialStore
+
+### Public members
+
+#### `scopeId`
+
+Host resource identifier, up to 128 supported identifier characters.
+
+
+#### `provider`
+
+Host provider identifier, up to 128 supported identifier characters.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialStoreOptions"></a>
+
+## [INTERFACE] `CredentialStoreOptions`
+
+Binds credential storage to the host repository, key manager, and live authorization policy.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+interface CredentialStoreOptions {
+    repository: AtomicRepository;
+    keyWrapper: KeyWrapper;
+    authorize(principal: PluginPrincipal, operation: 'list' | 'read_summary' | 'write' | 'delete' | 'decrypt', scope: CredentialScope): Promise<boolean>;
+    audit?(entry: CredentialAuditEntry): Promise<void> | void;
+    now?: () => Date;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `repository` | `AtomicRepository` | Yes | Durable, tenant-isolating atomic repository provisioned by the host. |
+| `keyWrapper` | `KeyWrapper` | Yes | Host key adapter. Use a managed key in production. |
+| `authorize` | `Promise<boolean>` | Yes | Check live access before the requested operation and filter listed summaries by provider. |
+| `audit` | `Promise<void> \| void` | No | Persist write, clear and decrypt outcomes in the host audit trail. |
+| `now` | `() => Date` | No | Optional clock returning the current time. Defaults to the system clock. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+EncryptedCredentialStore
+
+### Public members
+
+#### `repository`
+
+Durable, tenant-isolating atomic repository provisioned by the host.
+
+
+#### `keyWrapper`
+
+Host key adapter. Use a managed key in production.
+
+
+#### `authorize`
+
+Check live access before the requested operation and filter listed summaries by provider.
+
+Parameters:
+
+- `principal`: Verified request identity.
+- `operation`: Requested action, including runner-only decrypt.
+- `scope`: Resource/provider pair; listing uses a wildcard for the provider and for the resource when no filter is supplied.
+
+Returns: True only when the current principal may perform that action.
+
+Example:
+
+```typescript
+import type { CredentialStoreOptions } from "@alneas/eaos-server/credentials"
+export const denyAll: CredentialStoreOptions["authorize"] = async () => false
+```
+
+
+#### `audit`
+
+Persist write, clear and decrypt outcomes in the host audit trail.
+
+Parameters:
+
+- `entry`: Redacted event with tenant, principal, scope and status.
+
+Returns: No value; an async callback settles when persistence finishes.
+
+### Errors and rejections
+
+A callback error can surface after a committed write.
+
+Example:
+
+```typescript
+import type { CredentialAuditEntry, CredentialStoreOptions } from "@alneas/eaos-server/credentials"
+export function auditWith(sink: (event: CredentialAuditEntry) => Promise<void>): CredentialStoreOptions["audit"] {
+  return event => sink(event)
+}
+```
+
+
+#### `now`
+
+Optional clock returning the current time. Defaults to the system clock.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialSummary"></a>
+
+## [INTERFACE] `CredentialSummary`
+
+Reports credential status and revision without decrypting the payload.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+interface CredentialSummary {
+    scopeId: string;
+    provider: string;
+    configured: boolean;
+    keyId: string | null;
+    maskedValues: Record<string, string>;
+    updatedAt: string;
+    updatedBy: string;
+    revision: number;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `scopeId` | `string` | Yes | Host resource identifier. |
+| `provider` | `string` | Yes | Provider identifier. |
+| `configured` | `boolean` | Yes | Whether an active encrypted record exists. |
+| `keyId` | `string \| null` | Yes | Wrapping key identifier, or null for a tombstone. |
+| `maskedValues` | `Record<string, string>` | Yes | Masked prefixes of the host-approved display fields. |
+| `updatedAt` | `string` | Yes | ISO 8601 timestamp of the last write or clear. |
+| `updatedBy` | `string` | Yes | Verified user identifier for the last write or clear. |
+| `revision` | `number` | Yes | Positive revision required for an optimistic replacement or clear. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+EncryptedCredentialStore
+
+### Public members
+
+#### `scopeId`
+
+Host resource identifier.
+
+
+#### `provider`
+
+Provider identifier.
+
+
+#### `configured`
+
+Whether an active encrypted record exists.
+
+
+#### `keyId`
+
+Wrapping key identifier, or null for a tombstone.
+
+
+#### `maskedValues`
+
+Masked prefixes of the host-approved display fields.
+
+
+#### `updatedAt`
+
+ISO 8601 timestamp of the last write or clear.
+
+
+#### `updatedBy`
+
+Verified user identifier for the last write or clear.
+
+
+#### `revision`
+
+Positive revision required for an optimistic replacement or clear.
+
+
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-CredentialValues"></a>
+
+## [TYPE] `CredentialValues`
+
+Models fields replaced as one encrypted payload.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+type CredentialValues = Record<string, string>;
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| — | — | — | No call parameters. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+EncryptedCredentialStore.put
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
 
 <a id="api-DatabaseAdapter"></a>
 
@@ -13150,6 +13679,197 @@ import { emptyLifecycleState } from '@alneas/eaos-server/lifecycle-engine';
 const state = emptyLifecycleState();
 ```
 
+
+<a id="api-EncryptedCredentialStore"></a>
+
+## [CLASS] `EncryptedCredentialStore`
+
+Stores tenant-scoped AES-256-GCM envelopes and provides masked administration summaries.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+declare class EncryptedCredentialStore {
+    constructor(options: CredentialStoreOptions);
+    put(principal: PluginPrincipal, rawScope: CredentialScope, rawValues: CredentialValues, options?: {
+        displayFields?: readonly string[];
+        expectedRevision?: number;
+    }): Promise<CredentialSummary>;
+    getSummary(principal: PluginPrincipal, rawScope: CredentialScope): Promise<CredentialSummary | null>;
+    listSummaries(principal: PluginPrincipal, scopeId?: string): Promise<CredentialSummary[]>;
+    delete(principal: PluginPrincipal, rawScope: CredentialScope, expectedRevision?: number): Promise<CredentialSummary | null>;
+    decrypt(principal: PluginPrincipal, rawScope: CredentialScope): Promise<CredentialValues>;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `options` | `CredentialStoreOptions` | Yes | Required repository, live authorization and wrapping adapter; optional audit callback and clock. |
+
+### Returns
+
+`EncryptedCredentialStore`
+
+### Remarks
+
+The host supplies managed key wrapping, a tenant-isolating atomic repository,
+live operation authorization, and audit persistence. A failed audit callback can surface
+after a committed write. Read the current revision before deciding whether to retry.
+
+### Constructor contract
+
+### Errors and rejections
+
+Invalid or missing host capabilities.
+
+### Public members
+
+#### `put`
+
+Replace the entire credential payload, encrypt it and return the new revision.
+
+Parameters:
+
+- `principal`: Verified caller identity.
+- `rawScope`: Host resource and provider identifiers.
+- `rawValues`: One to 64 named string values, each up to 16,384 characters and together up to 65,536 UTF-8 bytes.
+- `options`: Optional revision comparison and trusted display field list. Omitted revision uses the latest revision read in the transaction.
+
+Returns: The new masked summary.
+
+### Errors and rejections
+
+Invalid input, denied authorization, a stale revision, or repository, wrapping and audit failures.
+
+Example:
+
+```typescript
+import type { CredentialScope, EncryptedCredentialStore } from "@alneas/eaos-server/credentials"
+import type { PluginPrincipal } from "@alneas/eaos-server/plugin-data"
+export async function invoke(store: EncryptedCredentialStore, principal: PluginPrincipal, scope: CredentialScope, token: string, revision: number) { return store.put(principal, scope, { token }, { expectedRevision: revision }) }
+```
+
+
+#### `put.options.displayFields`
+
+Trusted non-secret summary fields. Defaults to an empty list.
+
+
+#### `put.options.expectedRevision`
+
+Optional expected revision; supply 0 to require a new record.
+
+
+#### `getSummary`
+
+Read masked status for a resource and provider without decrypting the payload.
+
+Parameters:
+
+- `principal`: Verified caller identity.
+- `rawScope`: Host resource and provider identifiers.
+
+Returns: The masked summary, including a tombstone if cleared, or null when no record exists.
+
+### Errors and rejections
+
+Invalid scope, denied authorization or a repository failure.
+
+Example:
+
+```typescript
+import type { CredentialScope, EncryptedCredentialStore } from "@alneas/eaos-server/credentials"
+import type { PluginPrincipal } from "@alneas/eaos-server/plugin-data"
+export async function invoke(store: EncryptedCredentialStore, principal: PluginPrincipal, scope: CredentialScope) { return store.getSummary(principal, scope) }
+```
+
+
+#### `listSummaries`
+
+List up to 100 authorized summaries without decrypting stored values.
+
+Parameters:
+
+- `principal`: Verified caller identity.
+- `scopeId`: Optional resource filter. Omitting it requests a tenant-wide listing.
+
+Returns: Authorized summaries, possibly empty.
+
+### Errors and rejections
+
+An invalid scope, denied listing permission or a repository/authorization failure.
+
+Example:
+
+```typescript
+import type { CredentialScope, EncryptedCredentialStore } from "@alneas/eaos-server/credentials"
+import type { PluginPrincipal } from "@alneas/eaos-server/plugin-data"
+export async function invoke(store: EncryptedCredentialStore, principal: PluginPrincipal, scope: CredentialScope) { return store.listSummaries(principal, scope.scopeId) }
+```
+
+
+#### `delete`
+
+Clear ciphertext and wrapped keys while preserving a revisioned tombstone.
+
+Parameters:
+
+- `principal`: Verified caller identity.
+- `rawScope`: Host resource and provider identifiers.
+- `expectedRevision`: Optional comparison revision. Defaults to the current revision read in the transaction.
+
+Returns: The cleared summary, or null when no active entry exists and the comparison permits it.
+
+### Errors and rejections
+
+Denied access, stale or incompatible revision, or repository and audit failures.
+
+Example:
+
+```typescript
+import type { CredentialScope, EncryptedCredentialStore } from "@alneas/eaos-server/credentials"
+import type { PluginPrincipal } from "@alneas/eaos-server/plugin-data"
+export async function invoke(store: EncryptedCredentialStore, principal: PluginPrincipal, scope: CredentialScope, revision: number) { return store.delete(principal, scope, revision) }
+```
+
+
+#### `decrypt`
+
+Read plaintext in memory for a currently authorized runner.
+
+Parameters:
+
+- `principal`: Verified runner identity.
+- `rawScope`: Host resource and provider identifiers.
+
+Returns: Decrypted values to keep within the runner.
+
+### Errors and rejections
+
+Denied access, absent or cleared credentials, invalid envelopes, or key, repository and audit failures.
+
+Example:
+
+```typescript
+import type { CredentialScope, EncryptedCredentialStore } from "@alneas/eaos-server/credentials"
+import type { PluginPrincipal } from "@alneas/eaos-server/plugin-data"
+export async function invoke(store: EncryptedCredentialStore, principal: PluginPrincipal, scope: CredentialScope) { return store.decrypt(principal, scope) }
+```
+
+
+
+### Example
+
+```typescript
+import { EncryptedCredentialStore, type CredentialStoreOptions } from "@alneas/eaos-server/credentials"
+export function configureCredentials(host: CredentialStoreOptions) {
+  return new EncryptedCredentialStore(host)
+}
+```
 
 <a id="api-enqueueAgentJob"></a>
 
@@ -16838,6 +17558,88 @@ interface JsonDocumentContract {
 ### Returns
 
 Type declaration; no runtime value.
+
+### Example
+
+See the owning declaration and linked feature guide for usage; no standalone example is documented in source.
+
+<a id="api-KeyWrapper"></a>
+
+## [INTERFACE] `KeyWrapper`
+
+Wraps and unwraps per-record encryption keys using a host-managed key.
+
+Imports: `@alneas/eaos-server/credentials`.
+
+### Signature
+
+```typescript
+interface KeyWrapper {
+    readonly keyId: string;
+    wrapKey(plaintextKey: Uint8Array): Promise<string>;
+    unwrapKey(wrappedKey: string): Promise<Uint8Array>;
+}
+```
+
+### Parameters
+
+| Name | Type | Required | Description |
+| --- | --- | --- | --- |
+| `keyId` | `string` | Yes | Identifier written with newly wrapped keys. |
+| `wrapKey` | `Promise<string>` | Yes | Wrap a data encryption key for persistent storage. |
+| `unwrapKey` | `Promise<Uint8Array>` | Yes | Recover a data encryption key from its wrapped representation. |
+
+### Returns
+
+Type declaration; no runtime value.
+
+### See also
+
+EncryptedCredentialStore
+
+### Public members
+
+#### `keyId`
+
+Identifier written with newly wrapped keys.
+
+
+#### `wrapKey`
+
+Wrap a data encryption key for persistent storage.
+
+Parameters:
+
+- `plaintextKey`: Caller-owned 32-byte key. Copy it if needed before the promise settles.
+
+Returns: An opaque serialized wrapped key.
+
+Example:
+
+```typescript
+import type { KeyWrapper } from "@alneas/eaos-server/credentials"
+export async function wrap(wrapper: KeyWrapper, key: Uint8Array) { return wrapper.wrapKey(key) }
+```
+
+
+#### `unwrapKey`
+
+Recover a data encryption key from its wrapped representation.
+
+Parameters:
+
+- `wrappedKey`: Opaque string returned by the host wrapper, including any version information it needs.
+
+Returns: The unwrapped 32-byte key.
+
+Example:
+
+```typescript
+import type { KeyWrapper } from "@alneas/eaos-server/credentials"
+export async function unwrap(wrapper: KeyWrapper, envelope: string) { return wrapper.unwrapKey(envelope) }
+```
+
+
 
 ### Example
 

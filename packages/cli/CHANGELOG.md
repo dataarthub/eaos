@@ -2,6 +2,10 @@
 
 ## 0.6.0
 
+### Compatibility
+
+- Use Server ^0.4.0 and React ^0.4.0 when the optional React integration is installed. Publish the matching Server and React packages before the CLI.
+
 ### Minor Changes
 
 - Add `renderWorkerKamalConfig` at `@alneas/eaos-cli/platform/worker-kamal`. Hosts can assemble the final API worker configuration from Framework output and supply their own SSH settings, Docker options, mounts, and environment bindings. Existing generation commands and worker defaults are unchanged. Before adopting the helper, render both configurations locally and compare placement, ports, memory, and host bindings.
