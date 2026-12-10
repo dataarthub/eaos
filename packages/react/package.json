@@ -1,6 +1,6 @@
 {
   "name": "@alneas/eaos-react",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "license": "MIT",
   "description": "EAOS react public package",
@@ -90,6 +90,10 @@
     "./workspace-binding/command": {
       "types": "./dist/workspace-binding/command.d.ts",
       "import": "./dist/workspace-binding/command.js"
+    },
+    "./credential-settings": {
+      "types": "./dist/credential-settings.d.ts",
+      "import": "./dist/credential-settings.js"
     }
   },
   "files": [

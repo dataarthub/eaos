@@ -52,7 +52,7 @@ See [live entitlements](entitlements.md), [database boundaries](db/docs/guide.md
 
 `@alneas/eaos-server/execution/chat` owns generic chat orchestration and
 `@alneas/eaos-server/execution/tool-agent` owns bounded read-tool orchestration
-and unexecuted write handoffs. Appkit Core 0.2.0 owns HTTP/SSE and Action execution.
+and unexecuted write handoffs. Appkit Core ^0.2.2 owns HTTP/SSE and Action execution.
 Hosts retain model endpoints, credentials, tool registration, live permission,
 model bindings, budgets and durable accounting. Domain prompts, extraction schemas,
 account mappings and the proposal/approval/save composition belong to plugins.
@@ -98,6 +98,54 @@ Public Server owns the common directory validation/admission and audited contrac
 update/admin factories. The Host supplies current verified identity, tenant-scoped
 repositories, control-plane storage and browser-origin policy. See the
 [Host account-service development guide](https://github.com/dataarthub/eaos/blob/main/packages/server/docs/development/host-account-services.md)
-for exact imports, relative routes and verification limits. These additions need
-the matching verified candidate until their owning release is published; existing
-Host adoption and production provider/database acceptance remain separate.
+for exact imports, relative routes and verification limits. These APIs are
+available in Server 0.3.0. Hosts verify their live provider and database bindings
+before production adoption.
+
+## Encrypted credential storage
+
+The credential APIs are available in the Server 0.4.0 candidate. Use the
+checksum-verified candidate until that version is published.
+
+### Public import
+
+Install the Server package and its Appkit Core peer. A Node.js 24 or later host
+that mounts these routes also needs Hono. Use `@alneas/eaos-server@^0.4.0` after
+it is published.
+
+```bash
+bun add @alneas/eaos-server@^0.4.0 @alneas/appkit-core@^0.2.2 hono@^4.13.13
+```
+
+```typescript
+import { Hono } from 'hono'
+import { EncryptedCredentialStore, type CredentialStoreOptions } from '@alneas/eaos-server/credentials'
+import { createCredentialRouter, type CredentialRouterOptions } from '@alneas/eaos-server/credentials/http'
+
+export function mountCredentialSettings(
+  host: CredentialStoreOptions,
+  routes: Pick<CredentialRouterOptions, 'resolvePrincipal' | 'displayFields'>,
+) {
+  const store = new EncryptedCredentialStore(host)
+  return new Hono().route('/credentials', createCredentialRouter({ ...routes, store }))
+}
+```
+
+Mount the returned routes behind the host's authenticated session and
+browser-origin/CSRF policy. Provision a tenant-isolating atomic repository,
+provide live authorization for the resource and provider, and persist audit
+outcomes. Use managed key wrapping in production. The AES-256-GCM payload binds
+tenant, scope and provider as authenticated data. Store wrapping keys outside the
+application database.
+
+`GET /summaries` and `GET /summary` return status and revision. `POST /entry` replaces
+the whole payload, and `POST /delete` clears the ciphertext and wrapped key while
+keeping a revisioned tombstone. Pass the last observed revision for replacement or
+clear. If an operation fails after persistence, reread the summary before retrying.
+The optional `displayFields` host callback permits masked prefixes for approved
+non-secret fields. The host may omit it to show only configuration metadata.
+
+Use `store.decrypt` inside a trusted runner. If the runner needs an HTTP boundary,
+mount an internal router with `allowRunnerDecryptRoute` explicitly enabled and
+authorize its callers separately. Keep decrypted values out of browser responses,
+logs and audit events.

@@ -2,7 +2,7 @@
 
 [English](https://github.com/dataarthub/eaos/blob/main/packages/react/README.md) | [日本語](https://github.com/dataarthub/eaos/blob/main/packages/react/README.ja.md)
 
-[ドキュメントサイトの日本語ページ](https://tech-docs.alneas.com/ja/eaos-workspace/react/)でプロジェクト全体の日本語ドキュメントを案内しています。未翻訳・レビュー待ちのページは英語にフォールバックする場合があります。公開サイトは公開済みバージョンの案内であり、この README の 0.2.0 候補と一致しない場合は、対応する英語ガイドと変更履歴を確認してください。
+[ドキュメントサイトの日本語ページ](https://tech-docs.alneas.com/ja/eaos-workspace/react/)でプロジェクト全体の日本語ドキュメントを案内しています。未翻訳・レビュー待ちのページは英語にフォールバックする場合があります。公開サイトは公開済みバージョンの案内であり、この README の 0.4.0 候補と一致しない場合は、対応する英語ガイドと変更履歴を確認してください。
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org/docs/) [![Node.js minimum 24](https://img.shields.io/badge/Node.js-%3E%3D24-339933?style=flat&logo=nodedotjs&logoColor=white)](https://nodejs.org/en/about/previous-releases) [![React peer major 19](https://img.shields.io/badge/React-19-149ECA?style=flat&logo=react&logoColor=white)](https://react.dev/)
 
@@ -23,11 +23,11 @@
 
 ## Quickstart
 
-この checkout は 0.2.0 のリリース準備用です。0.1.0 は公開済みです。0.2.0 の公開まではチェックサムを固定した候補 tarball を導入し、以下のコマンドは公開後に使用してください。
+公開済みの基準版は 0.3.0 です。この checkout は 0.4.0 の準備用です。新しい認証情報 API は、公開までは対応するチェックサム検証済み候補で使用してください。以下のコマンドは公開済みの基準版を導入します。
 
 ### 公開 API の import
 
-ツールには Node.js 24 以上を使用し、ブラウザの React ホストを用意してください。対応する Core peer と Appkit Core 0.2.0 を導入します。この UI entry には、19 系の React と React DOM 19.2.3 以上、Appkit React ちょうど 0.3.0、および Lucide React が必要です。例のとおり Appkit の stylesheet を import し、ThemeProvider と SidebarProvider の両方の内側で描画してください。ヘッダーの表示だけでは利用者の認証や認可は行いません。subpath は import の対象であり、個別にインストールするパッケージではありません。
+ツールには Node.js 24 以上を使用し、ブラウザの React ホストを用意してください。対応する Core peer と Appkit Core ^0.2.2 を導入します。この UI entry には、19 系の React と React DOM 19.2.3 以上、Appkit React ^0.3.1、および Lucide React が必要です。例のとおり Appkit の stylesheet を import し、ThemeProvider と SidebarProvider の両方の内側で描画してください。ヘッダーの表示だけでは利用者の認証や認可は行いません。subpath は import の対象であり、個別にインストールするパッケージではありません。
 
 ```bash
 bun add @alneas/eaos-react@^0.3.0 @alneas/eaos-core@^0.2.1 @alneas/appkit-core@^0.2.2 @alneas/appkit-react@^0.3.1 react@^19.2.3 react-dom@^19.2.3 lucide-react@^1.61.0
@@ -54,6 +54,7 @@ export function WorkspaceExample() {
 
 ## Next Steps
 
+- [認証情報の設定](docs/guide.md#encrypted-credential-settings)
 - [変更履歴](https://github.com/dataarthub/eaos/blob/main/packages/react/CHANGELOG.md)
 - [アーキテクチャと境界](docs/guide.md)
 - [API リファレンス](docs/api.md)

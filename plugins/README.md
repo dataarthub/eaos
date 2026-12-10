@@ -21,7 +21,7 @@ One optional npm package owns the three standard features and their release life
 
 ## Quickstart
 
-This checkout prepares version `0.2.0`; version `0.1.0` is already published. Until 0.2.0 is published, install its checksum-verified candidate tarball. The command below is for the released 0.2.0 package. Use Node.js 24 or later and Appkit Core exactly 0.2.0 with compatible EAOS Core/Server ^0.2.0 and Hono ^4.13.13 peers. Install the package once; feature subpaths are import targets, not separate packages.
+The published baseline is 0.3.0. This checkout prepares 0.4.0, which uses Server ^0.4.0 and requires React ^0.4.0 for browser plugin entries. The command below installs the published baseline. Use Node.js 24 or later, Appkit Core ^0.2.2, EAOS Core ^0.2.1 and Hono ^4.13.13. Feature subpaths are import targets.
 
 ```bash
 bun add @alneas/eaos-plugins@^0.3.0 @alneas/appkit-core@^0.2.2
