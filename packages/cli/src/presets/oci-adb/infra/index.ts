@@ -193,7 +193,7 @@ export function createOciWorkerApiIngressRule({ edgeIp, port }: OciWorkerApiIngr
  * @param callers - Optional Kratos public source and explicit split worker API settings.
  * @returns Kratos ingress and, when explicitly configured, the worker API ingress rule.
  * @throws If both worker bindings are supplied or the explicit worker binding is invalid.
- * @remarks Callers attach these rules to a security list and must keep administrative ports private.
+ * @remarks This helper accepts public and private CIDRs. Callers attach the rules to a security list and must keep administrative ports private.
  * @example
  * import { defaultEoasPrivateIngressRules } from '@alneas/eaos-cli/presets/oci-adb/infra'
  * const rules = defaultEoasPrivateIngressRules('10.0.0.0/16')

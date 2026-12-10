@@ -10,7 +10,7 @@
 
 ### Documentation
 
-- Align the English and Japanese OCI guide examples and document the worker configuration review.
+- Align the English and Japanese OCI guide examples and document the worker configuration review. Align the installation instructions with the 0.6 release series and document caller responsibility for administrative ingress CIDRs.
 
 ## 0.5.0
 

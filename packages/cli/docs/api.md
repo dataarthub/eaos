@@ -1851,7 +1851,7 @@ Kratos ingress and, when explicitly configured, the worker API ingress rule.
 
 ### Remarks
 
-Callers attach these rules to a security list and must keep administrative ports private.
+This helper accepts public and private CIDRs. Callers attach the rules to a security list and must keep administrative ports private.
 
 ### Errors and rejections
 
