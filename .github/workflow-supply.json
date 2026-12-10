@@ -37,6 +37,6 @@
   "outputs": {
     ".github/workflows/ci.yml": "c3d88f082b158ba986b899964624f427f611bb1dacefe8d4b2dcb0919a53ff14",
     ".github/workflows/package-quality.yml": "fec9371c3d3f1adf93b7918cb600cdc150fbb1c56d228c33d246ac6a373ee4ec",
-    ".github/workflows/publish.yml": "13113129d45cbbf88509bdee4ebbd374726f00d093a99eb6d8c02ffcfd5c0a8c"
+    ".github/workflows/publish.yml": "7ff32944b3f570dffd5469a8faf3e4788c4f0b72d759dbc8379b6d923c9c0256"
   }
 }

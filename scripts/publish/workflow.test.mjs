@@ -19,6 +19,10 @@ test('canonical writer separates unprivileged verification, staged writer and or
 test('approval never occupies an observer runner; explicit completion retains the original writer',()=>{
  assert.equal(existsSync(new URL('../../.github/workflows/complete-approved.yml',import.meta.url)),false);
  const w=read('publish.yml');assert(w.on.workflow_dispatch.inputs.staged_run);assert.equal(w.jobs.complete.needs,'resolve');
+ assert.equal(w.jobs.resolve.outputs.node,'${{ steps.original.outputs.node }}');
+ const runtime=w.jobs.complete.steps.find(step=>step.uses?.startsWith('actions/setup-node@'));
+ assert.equal(runtime.with['node-version'],"${{ needs.resolve.outputs.node || '24' }}");
+ assert(w.jobs.complete.steps.findIndex(step=>step.run==='node scripts/workflow-supply/public/quality.mjs require-source')>w.jobs.complete.steps.indexOf(runtime));
 });
 test('source quality owns documentation once; generated docs no longer call the full source gate again',()=>{
  assert.equal(existsSync(new URL('../../.github/workflows/docs-generated.yml',import.meta.url)),false);const w=read('ci.yml');assert.deepEqual(Object.keys(w.on),['push','pull_request','merge_group','workflow_dispatch']);assert.equal(w.jobs.verify.uses,'./.github/workflows/package-quality.yml');
