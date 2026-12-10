@@ -1,5 +1,15 @@
 # @alneas/eaos-server
 
+## 0.4.0
+
+### Added
+
+- Add the encrypted credential store and Hono routes for tenant-scoped provider credentials. Hosts supply atomic persistence, live authorization, key wrapping, and audit. HTTP summaries show only host-approved masked fields. Runner decryption is an explicit opt-in.
+
+### Upgrade
+
+- Mount the new routes behind the host's browser-origin policy. Use a managed production key wrapper and provision the backing repository before enabling credential storage.
+
 ## 0.3.0
 
 ### Minor Changes

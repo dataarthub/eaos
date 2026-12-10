@@ -1,7 +1,7 @@
 {
   "apiVersion": 1,
   "owner": "@alneas/eaos-plugins/admin",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "lifecycleBundle": [
     "admin"
   ],

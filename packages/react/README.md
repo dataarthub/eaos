@@ -21,11 +21,11 @@ Definitions carry domain fields and commands while shared components handle pres
 
 ## Quickstart
 
-This checkout prepares version 0.2.0; version 0.1.0 is already published. Until 0.2.0 is published, install the checksum-pinned candidate tarball. The command below applies after that release.
+The published baseline is 0.3.0. This checkout prepares 0.4.0. Use the matching checksum-verified candidate for the new credential APIs until 0.4.0 is published. The command below installs the published baseline.
 
 ### Public import
 
-Use Node.js 24 or later for tooling and a browser React host. Install the matching Core peer and Appkit Core 0.2.0. This UI entry needs React and React DOM 19.2.3 or later within major 19, Appkit React exactly 0.3.0 and Lucide React. Import the Appkit stylesheet and render inside both ThemeProvider and SidebarProvider, as shown. Header presentation does not authenticate or authorize a user. The subpath is an import target, not a separately installed package.
+Use Node.js 24 or later for tooling and a browser React host. Install the matching Core peer and Appkit Core ^0.2.2. This UI entry needs React and React DOM 19.2.3 or later within major 19, Appkit React ^0.3.1 and Lucide React. Import the Appkit stylesheet and render inside both ThemeProvider and SidebarProvider, as shown. Header presentation does not authenticate or authorize a user. The subpath is an import target, not a separately installed package.
 
 ```bash
 bun add @alneas/eaos-react@^0.3.0 @alneas/eaos-core@^0.2.1 @alneas/appkit-core@^0.2.2 @alneas/appkit-react@^0.3.1 react@^19.2.3 react-dom@^19.2.3 lucide-react@^1.61.0
@@ -52,6 +52,7 @@ Render `WorkspaceExample` from your application's React root. Portable client-on
 
 ## Next Steps
 
+- [Credential settings](docs/guide.md#encrypted-credential-settings)
 - [Change history](https://github.com/dataarthub/eaos/blob/main/packages/react/CHANGELOG.md)
 - [Architecture and boundaries](docs/guide.md)
 - [API reference](docs/api.md)

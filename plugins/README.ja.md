@@ -23,7 +23,7 @@ EAOS のホスト開発者は、この MIT コレクションから機能モジ�
 
 ## Quickstart
 
-この checkout は `0.2.0` のリリース準備用です。`0.1.0` は公開済みです。0.2.0 の公開まではチェックサムを検証した候補 tarball を導入してください。以下のコマンドは 0.2.0 の公開後に使用します。Node.js 24 以上、Appkit Core ちょうど 0.2.0、および対応する EAOS Core/Server ^0.2.0 と Hono ^4.13.13 peer を使用します。パッケージの導入は1回で、機能別 subpath は import の対象であり個別のパッケージではありません。
+公開済みの基準版は 0.3.0 です。この checkout は 0.4.0 の準備用です。Server ^0.4.0 を使い、ブラウザー向けのプラグイン entry には EAOS React ^0.4.0 が必要です。以下のコマンドは公開済みの基準版を導入します。Node.js 24 以上、Appkit Core ^0.2.2、EAOS Core ^0.2.1、Hono ^4.13.13 を使用してください。機能別の subpath は import の対象です。
 
 ```bash
 bun add @alneas/eaos-plugins@^0.3.0 @alneas/appkit-core@^0.2.2
