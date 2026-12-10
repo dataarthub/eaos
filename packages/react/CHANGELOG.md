@@ -1,5 +1,15 @@
 # @alneas/eaos-react
 
+## 0.4.0
+
+### Added
+
+- Add a supported credential settings component and HTTP client for status, full replacement and clearing. The form submits revision comparisons and clears its state on a scope or authenticated client change.
+
+### Upgrade
+
+- Pair the component with the new Server 0.4.0 routes and use the existing Appkit providers and stylesheet. Define provider inputs in the host.
+
 ## 0.3.0
 
 ### Minor Changes

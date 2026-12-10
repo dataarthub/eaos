@@ -1,5 +1,11 @@
 # @alneas/eaos-plugins
 
+## 0.4.0
+
+### Changed
+
+- Align the plugin collection with Server ^0.4.0 and the optional React ^0.4.0 integration. Upgrade Server and any installed React integration alongside the collection. Plugin entrypoints are unchanged.
+
 ## 0.3.0
 
 ### Minor Changes
