@@ -1,6 +1,6 @@
 {
   "name": "@alneas/eaos-cli",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "license": "MIT",
   "description": "EAOS cli public package",
@@ -48,6 +48,10 @@
     "./platform/kamal-secrets": {
       "types": "./dist/platform/kamal-secrets.d.ts",
       "import": "./dist/platform/kamal-secrets.js"
+    },
+    "./platform/worker-kamal": {
+      "types": "./dist/platform/worker-kamal.d.ts",
+      "import": "./dist/platform/worker-kamal.js"
     },
     "./platform/kamal": {
       "types": "./dist/platform/kamal.d.ts",

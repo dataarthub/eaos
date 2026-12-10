@@ -16,7 +16,7 @@ Install the CLI and approved deployment packages. Use `oci-adb` or its alias `oc
 
 ## Public import
 
-Install the package; the subpath below is an import target, not a separate package. Registry installation requires a published EAOS release; before publication use the owning workspace's checksum-verified build artifact.
+Install the CLI from npm and use the subpath in the import. The worker configuration helper shown below requires CLI 0.6.0 or later.
 
 ```bash
 bun add @alneas/eaos-cli
@@ -221,7 +221,24 @@ The regular release covers API and Web. In worker-only mode it deploys the worke
 
 Starting with CLI 0.5.0, set `deployment.target` to `kamal` and `deployment.kamal.worker.only` to `true` in `eaos.platform.json`. Provide the worker host, private address, and private Kratos administrator URL in that worker block. Generate the configuration with `eaos platform:generate`. The edge file manages the existing accessories and the worker file deploys the API. The worker-only API and the operations backend renderer use the same `256m` memory default.
 
-Keep host runtime bindings, such as custom startup commands and mounts, with the consuming Platform. Before adopting the generated config, compare the final host and SSH settings, published ports, memory limit, mounts, identity endpoints, and rollout settings against the current deployment.
+To assemble the final worker configuration from a host script, run `eaos platform:generate` from the Platform root. Save the following example as `worker-config.ts` there and run `bun worker-config.ts` to inspect its JSON output. Keep the host's existing SSH configuration, mounts and runtime bindings in the consuming Platform.
+
+```typescript
+import { readFileSync } from 'node:fs'
+import { renderWorkerKamalConfig, type GeneratedWorkerKamalConfig } from '@alneas/eaos-cli/platform/worker-kamal'
+
+const generated: GeneratedWorkerKamalConfig = JSON.parse(
+  readFileSync('.eaos/generated/platform/kamal-worker.yml', 'utf8'),
+)
+const config = renderWorkerKamalConfig(generated, { ssh: { config: ['.ssh/config'] } })
+console.log(JSON.stringify(config, null, 2))
+```
+
+The helper preserves generated placement and registry bindings and drops the internal image metadata. Set `builder` or `env` only when passing the complete replacement. Compare the rendered configuration with the current one before adopting the helper. Check the host, SSH options, image, registry bindings, published ports, memory limit, mounts, identity endpoints, and rollout settings. The script only renders configuration.
+
+### Check a published worker image before deployment
+
+Use `runWorkerImagePreflight` from `@alneas/eaos-cli/platform/deploy` to run a check command from a reviewed published image. Pass the full repository digest from the publication record and the host's SSH options. The check uses a read-only container with a writable temporary directory and always pulls the recorded digest. Keep runtime secret values in the host's existing secret provider. Optional registry credentials are passed over SSH stdin and used with a temporary Docker configuration. If the check fails, keep the current deployment running.
 
 ### Supply a baseline or local Compose runtime
 
