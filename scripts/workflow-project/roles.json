@@ -239,7 +239,8 @@
         "outputs": {
           "run": "${{ steps.original.outputs.run || steps.recovery.outputs.run }}",
           "artifact": "${{ steps.original.outputs.artifact || steps.upload.outputs.artifact-id }}",
-          "commit": "${{ steps.original.outputs.commit || steps.recovery.outputs.commit }}"
+          "commit": "${{ steps.original.outputs.commit || steps.recovery.outputs.commit }}",
+          "node": "${{ steps.original.outputs.node }}"
         },
         "steps": [
           {
@@ -363,7 +364,7 @@
           {
             "uses": "actions/setup-node@v6",
             "with": {
-              "node-version": 24
+              "node-version": "${{ needs.resolve.outputs.node || '24' }}"
             }
           },
           {

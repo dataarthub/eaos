@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveStagingRun,githubRequest,resolveDispatch,assertRetryInspection } from './evidence.mjs';
+import { resolveStagingRun,githubRequest,resolveDispatch,assertRetryInspection,sourceRuntime } from './evidence.mjs';
 const sha = 'a'.repeat(40);
 function fixture(change = () => {}) {
   const data = {
@@ -102,4 +102,31 @@ test('a retry dispatch needs a fresh inspection after the previous writer ended'
   await assert.rejects(check(current, { ...previous, conclusion: 'success' }), /previous retry/);
   await assert.rejects(check(current, previous, '2026-10-21T00:30:00Z'), /expired/);
   await assert.rejects(check(current, previous, undefined, { ...env, GITHUB_RUN_ATTEMPT: '2' }), /fresh dispatch/);
+});
+
+test('completion selects the exact Node patch from the latest successful receipt for its staged source', async () => {
+  const head = 'a'.repeat(40);
+  const root = 'dataarthub/eaos';
+  const run = {
+    id: 123, run_attempt: 3, head_sha: head, head_branch: 'main',
+    name: 'Source quality', path: '.github/workflows/ci.yml', event: 'push',
+    status: 'completed', conclusion: 'success', head_repository: { full_name: root },
+  };
+  const artifact = {
+    name: 'source-evidence-node24-' + head + '-123-3',
+    expired: false, expires_at: '2099-01-01T00:00:00Z', workflow_run: { id: 123, head_sha: head },
+  };
+  const receipt = {
+    schemaVersion: 1, repository: root, sha: head, run: 123, attempt: 3, status: 'passed',
+    identity: { node: 'v24.23.0', nodeMajor: 24 },
+  };
+  const read = ({ current = run, item = artifact, proof = receipt } = {}) => ({
+    request: async path => path.includes('/artifacts?') ? { artifacts: [item] } : { workflow_runs: [current] },
+    readArtifact: async () => proof,
+  });
+  assert.equal(await sourceRuntime(head, read()), '24.23.0');
+  await assert.rejects(sourceRuntime(head, read({ current: { ...run, conclusion: 'failure' } })));
+  await assert.rejects(sourceRuntime(head, read({ item: { ...artifact, expired: true } })));
+  await assert.rejects(sourceRuntime(head, read({ proof: { ...receipt, attempt: 2 } })));
+  await assert.rejects(sourceRuntime(head, read({ proof: { ...receipt, identity: { node: '24.x', nodeMajor: 24 } } })));
 });
