@@ -1,6 +1,6 @@
 import { dataContractTables, resolveDataContracts, type DataContract, type DataContractCatalog } from '@alneas/eaos-core/contracts/data-contracts'
 import { createHash } from 'node:crypto'
-import { satisfies, valid, validRange, lt } from 'semver'
+import { satisfies, valid, validRange, lt, subset, gt } from 'semver'
 import { version as packageVersion } from '../../package.json'
 import type { BackendMigrationCutover, BackendMigrationPlan, BackendMigrationVerificationReport } from './backend-migration'
 /**
@@ -546,6 +546,15 @@ export interface InfrastructureStep {
  * @see PluginLifecycle for canonical integration usage.
  */
 export interface LifecyclePlan {
+  /** Existing enabled ledger keys to rebind in one write, only for compatible updates. */
+  preserveActivations?: string[]
+  /** Prior release digests bound to the reviewed update plan. */
+  previousReleases?: {
+    /** Plugin installed before the reviewed update. */
+    pluginId: string
+    /** Lifecycle digest recorded for the installed release. */
+    digest: string
+  }[]
   /**
    * Plan discriminator; currently 1.
    */
@@ -605,6 +614,15 @@ export interface LifecyclePlan {
  * @see PluginLifecycle for canonical integration usage.
  */
 export interface LifecycleProject {
+  /** Host-reviewed code transitions scoped to one backend and two exact lifecycle digests. */
+  compatibleUpdates?: readonly {
+    /** Backend on which the host approved this transition. */
+    backendId: string
+    /** Exact lifecycle digest of the approved source release. */
+    from: string
+    /** Exact lifecycle digest of the approved target release. */
+    to: string
+  }[]
   /**
    * Cross-process locked atomic durable lifecycle store.
    */
@@ -1001,7 +1019,10 @@ export class PluginLifecycle {
     state.backends[plan.backend.id] = plan.backend
     for (const k of plan.deactivate) if (state.activations[k]) state.activations[k].enabled = false
 
-    if (plan.request.operation === 'install' || plan.request.operation === 'update') {
+    if (plan.preserveActivations) {
+      this.rebindActivations(state, plan)
+      state.revision++
+    } else if (plan.request.operation === 'install' || plan.request.operation === 'update') {
       for (const plugin of plan.plugins) state.installations[key(plan.backend.id, plugin.id)] = { release: plugin, digest: lifecycleDigest(plugin), status: 'installed' }
       if (plan.dataCatalog) {
         state.dataContracts ??= {}
@@ -1138,6 +1159,37 @@ export class PluginLifecycle {
    * ```
    */
   async plan(request: LifecycleRequest): Promise<LifecyclePlan> { return this.makePlan(request, await this.project.store.read()) }
+  private compatibleUpdate(state: LifecycleState, backend: BackendTarget, old: Installation, next: LifecyclePlugin): boolean {
+    const prior = old.release
+    if (old.digest !== lifecycleDigest(prior) || prior.infrastructure || next.infrastructure) return false
+    // Only version and framework may differ. Future fields are conservative by default.
+    if (canonical({ ...prior, version: next.version, framework: next.framework }) !== canonical(next)) return false
+    const options = { includePrerelease: true }
+    if (!subset(prior.framework, next.framework, options)) return false
+    if (prior.version === next.version) return !subset(next.framework, prior.framework, options)
+    if (!gt(next.version, prior.version)) return false
+    const to = lifecycleDigest(next)
+    if (!this.project.compatibleUpdates?.some(pair =>
+      pair.backendId === backend.id && pair.from === old.digest && pair.to === to)) return false
+    for (const [entry, installed] of Object.entries(state.installations)) {
+      if (JSON.parse(entry)[0] !== backend.id) continue
+      const range = installed.release.dependencies?.[next.id]
+      if (range && (!satisfies(prior.version, range) || !satisfies(next.version, range))) return false
+    }
+    return true
+  }
+
+  private rebindActivations(state: LifecycleState, plan: LifecyclePlan) {
+    for (const release of plan.plugins) {
+      const digest = lifecycleDigest(release)
+      state.installations[key(plan.backend.id, release.id)] = { release, digest, status: 'installed' }
+    }
+    for (const entry of plan.preserveActivations!) {
+      const activation = state.activations[entry]
+      activation.digest = state.installations[key(plan.backend.id, activation.pluginId)].digest
+    }
+  }
+
   private makePlan(request: LifecycleRequest, state: LifecycleState): LifecyclePlan {
     assertState(state)
     const backend = this.target(request), operation = request.operation
@@ -1202,14 +1254,25 @@ export class PluginLifecycle {
         }
       }
     }
+    const previous = new Map<string, Installation>()
+    const compatible = operation === 'update' &&
+      dataCatalog.contracts.every(c => state.dataContracts?.[key(backend.databaseId, c.id)]?.digest === lifecycleDigest(c)) &&
+      plugins.every(plugin => {
+        const prior = state.installations[key(backend.id, plugin.id)]
+        if (!prior || prior.digest !== lifecycleDigest(prior.release)) return false
+        if (prior.digest === lifecycleDigest(plugin)) return true
+        if (!this.compatibleUpdate(state, backend, prior, plugin)) return false
+        previous.set(plugin.id, prior)
+        return true
+      }) && previous.size > 0
     if (changing) for (const p of plugins) {
       const digest = lifecycleDigest(p), old = state.installations[key(backend.id, p.id)]
       if (old && old.status !== 'installed') throw new Error(`Installation requires reconciliation: ${p.id}`)
       if (old && old.digest !== digest) {
-        if (old.release.version === p.version) throw new Error(`Release changed without version bump: ${p.id}`)
+        if (old.release.version === p.version && !compatible) throw new Error(`Release changed without version bump: ${p.id}`)
         if (lt(p.version, old.release.version)) throw new Error('Plugin downgrade requires an explicit data migration')
         if (operation === 'install') throw new Error('Use update for an existing release')
-        markDependents(backend.id, p.id)
+        if (!compatible) markDependents(backend.id, p.id)
       }
       for (const record of Object.values(state.migrations).filter(m => m.databaseId === backend.databaseId && m.pluginId === p.id && !this.isContractMigration(m))) {
         const m = p.migrations.find(m => m.id === record.migrationId)
@@ -1244,7 +1307,30 @@ export class PluginLifecycle {
       }
     }
     if (operation === 'enable') for (const p of plugins) if (!this.ready(state, backend, request.tenantId, p)) throw new Error(`Install/migrate compatible release before enabling: ${p.id}`)
-    const body = { format: 1 as const, revision: state.revision, frameworkVersion: this.frameworkVersion, request: { ...request }, backend, ...(dataCatalog.contracts.length ? { dataCatalog } : {}), plugins, migrations, infrastructure, deactivate: [...deactivate].sort(), infrastructureProvider: this.project.infrastructure?.identity ?? null, retainData: true as const }
+    let continuity: Pick<LifecyclePlan, 'previousReleases' | 'preserveActivations'> = {}
+    if (compatible) {
+      if (migrations.length || infrastructure.length || deactivate.size) {
+        for (const plugin of plugins) {
+          const prior = previous.get(plugin.id)
+          if (!prior) continue
+          if (prior.release.version === plugin.version) throw Error('Framework expansion requires a ready installation')
+          markDependents(backend.id, plugin.id)
+        }
+      } else {
+        const preserveActivations: string[] = []
+        for (const [entry, activation] of Object.entries(state.activations)) {
+          const prior = previous.get(activation.pluginId)
+          if (!prior || activation.backendId !== backend.id || !activation.enabled) continue
+          if (entry !== key(backend.id, activation.tenantId, activation.pluginId) || activation.digest !== prior.digest ||
+              !this.ready(state, backend, activation.tenantId, prior.release))
+            throw Error('Activation requires reconciliation: ' + activation.pluginId)
+          preserveActivations.push(entry)
+        }
+        const previousReleases = Array.from(previous, ([pluginId, prior]) => ({ pluginId, digest: prior.digest }))
+        continuity = { previousReleases, preserveActivations: preserveActivations.sort() }
+      }
+    }
+    const body = { ...continuity, format: 1 as const, revision: state.revision, frameworkVersion: this.frameworkVersion, request: { ...request }, backend, ...(dataCatalog.contracts.length ? { dataCatalog } : {}), plugins, migrations, infrastructure, deactivate: [...deactivate].sort(), infrastructureProvider: this.project.infrastructure?.identity ?? null, retainData: true as const }
     return JSON.parse(canonical({ ...body, id: lifecycleDigest(body) }))
   }
   private dependsOn(state: LifecycleState, backendId: string, pluginId: string, target: string, seen = new Set<string>()): boolean {
@@ -1412,7 +1498,7 @@ export class PluginLifecycle {
    * @throws Rejects stale/modified plan, missing executors/quiesce, reconciliation conflicts or host store, migration, infrastructure or drain failures.
    * 
    * @remarks
-   * Before upgrade side effects, affected activations are disabled durably and all-instance quiesce is required. Infrastructure/migration running/applied/failed receipts are persisted separately. Errors can follow partial external success; no automatic rollback/retry occurs. Uninstall retains business data and migration history.
+   * Compatible updates rebind existing enabled digests in one locked write. Before disruptive upgrade side effects, affected activations are disabled durably and all-instance quiesce is required. Infrastructure/migration running/applied/failed receipts are persisted separately. Errors can follow partial external success; no automatic rollback/retry occurs. Uninstall retains business data and migration history.
    * 
    * @example
    * ```typescript
@@ -1430,6 +1516,11 @@ export class PluginLifecycle {
       const save = async () => { state.revision++; await writer.write(state) }
       const { request, backend } = plan
       state.backends[backend.id] = backend
+      if (plan.preserveActivations) {
+        this.rebindActivations(state, plan)
+        await save()
+        return
+      }
       for (const k of plan.deactivate) if (state.activations[k]) state.activations[k].enabled = false
       if (request.operation === 'install' || request.operation === 'update') {
         for (const p of plan.plugins) state.installations[key(backend.id, p.id)] = { release: p, digest: lifecycleDigest(p), status: 'installing' }

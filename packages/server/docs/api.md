@@ -17942,6 +17942,11 @@ Imports: `@alneas/eaos-server/lifecycle-engine`.
 
 ```typescript
 interface LifecyclePlan {
+    preserveActivations?: string[];
+    previousReleases?: {
+        pluginId: string;
+        digest: string;
+    }[];
     format: 1;
     id: string;
     revision: number;
@@ -17962,6 +17967,8 @@ interface LifecyclePlan {
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `preserveActivations` | `string[]` | No | Existing enabled ledger keys to rebind in one write, only for compatible updates. |
+| `previousReleases` | `{     pluginId: string;     digest: string; }[]` | No | Prior release digests bound to the reviewed update plan. |
 | `format` | `1` | Yes | Plan discriminator; currently 1. |
 | `id` | `string` | Yes | Canonical SHA-256 hash of all plan body fields. |
 | `revision` | `number` | Yes | Ledger revision observed during planning; apply rejects stale plans. |
@@ -17985,6 +17992,26 @@ Type declaration; no runtime value.
 PluginLifecycle for canonical integration usage.
 
 ### Public members
+
+#### `preserveActivations`
+
+Existing enabled ledger keys to rebind in one write, only for compatible updates.
+
+
+#### `previousReleases`
+
+Prior release digests bound to the reviewed update plan.
+
+
+#### `previousReleases[].pluginId`
+
+Plugin installed before the reviewed update.
+
+
+#### `previousReleases[].digest`
+
+Lifecycle digest recorded for the installed release.
+
 
 #### `format`
 
@@ -19147,6 +19174,11 @@ Imports: `@alneas/eaos-server/lifecycle-engine`.
 
 ```typescript
 interface LifecycleProject {
+    compatibleUpdates?: readonly {
+        backendId: string;
+        from: string;
+        to: string;
+    }[];
     store: LifecycleStore;
     backends: BackendTarget[];
     plugins: LifecyclePlugin[];
@@ -19166,6 +19198,7 @@ interface LifecycleProject {
 
 | Name | Type | Required | Description |
 | --- | --- | --- | --- |
+| `compatibleUpdates` | `readonly {     backendId: string;     from: string;     to: string; }[]` | No | Host-reviewed code transitions scoped to one backend and two exact lifecycle digests. |
 | `store` | `LifecycleStore` | Yes | Cross-process locked atomic durable lifecycle store. |
 | `backends` | `BackendTarget[]` | Yes | Trusted configured backend catalog; existing physical identities are immutable. |
 | `plugins` | `LifecyclePlugin[]` | Yes | Trusted registered plugin releases; registration alone grants no tenant activation. |
@@ -19184,6 +19217,26 @@ Type declaration; no runtime value.
 PluginLifecycle for canonical integration usage.
 
 ### Public members
+
+#### `compatibleUpdates`
+
+Host-reviewed code transitions scoped to one backend and two exact lifecycle digests.
+
+
+#### `compatibleUpdates[].backendId`
+
+Backend on which the host approved this transition.
+
+
+#### `compatibleUpdates[].from`
+
+Exact lifecycle digest of the approved source release.
+
+
+#### `compatibleUpdates[].to`
+
+Exact lifecycle digest of the approved target release.
+
 
 #### `store`
 
@@ -24950,7 +25003,7 @@ Returns: Resolves without a value after ledger updates and requested side effect
 
 ### Remarks
 
-Before upgrade side effects, affected activations are disabled durably and all-instance quiesce is required. Infrastructure/migration running/applied/failed receipts are persisted separately. Errors can follow partial external success; no automatic rollback/retry occurs. Uninstall retains business data and migration history.
+Compatible updates rebind existing enabled digests in one locked write. Before disruptive upgrade side effects, affected activations are disabled durably and all-instance quiesce is required. Infrastructure/migration running/applied/failed receipts are persisted separately. Errors can follow partial external success; no automatic rollback/retry occurs. Uninstall retains business data and migration history.
 
 ### Errors and rejections
 

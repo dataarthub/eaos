@@ -99,7 +99,7 @@
     },
     "packages/server": {
       "name": "@alneas/eaos-server",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "dependencies": {
         "@alneas/eaos-core": "^0.2.1",
         "@langchain/langgraph": "^1.5.0",
