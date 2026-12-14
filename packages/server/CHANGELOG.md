@@ -1,5 +1,9 @@
 # @alneas/eaos-server
 
+## 0.4.1
+
+- Preserve enabled tenants on reviewed compatible lifecycle updates and framework-only range expansions. Inspect the plan and coordinate worker cutover before switching traffic. Existing state requires no conversion.
+
 ## 0.4.0
 
 ### Added

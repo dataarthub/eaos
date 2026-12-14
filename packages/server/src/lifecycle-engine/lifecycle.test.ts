@@ -1,6 +1,6 @@
 import { inc } from 'semver'
 import { test, expect } from 'bun:test'
-import { FRAMEWORK_VERSION, PluginLifecycle, emptyLifecycleState, type LifecycleProject, type LifecycleStore, type LifecyclePlugin, type LifecycleRequest } from './index'
+import { lifecycleDigest, FRAMEWORK_VERSION, PluginLifecycle, emptyLifecycleState, type LifecycleProject, type LifecycleStore, type LifecyclePlugin, type LifecycleRequest } from './index'
 function fixture() {
   let state = emptyLifecycleState(), locked = false
   const calls: string[] = []
@@ -209,4 +209,68 @@ test('bundle aliases expand operator plans while retaining individual lifecycle 
   await manager.applyBundle(bundlePlan)
   expect((await manager.list({ backendId: 'shared', tenantId: 'alpha' })).plugins.map(plugin => plugin.pluginId)).toEqual(['base', 'notes'])
   await expect(manager.plan({ ...request, operation: 'install' })).rejects.toThrow('Plugin code not registered')
+})
+
+test('framework expansion preserves active tenants with a single ledger write and no drain', async () => {
+  const f = fixture()
+  for (const tenant of ['alpha', 'beta', 'gamma']) {
+    await f.apply('install', tenant)
+    await f.apply('enable', tenant)
+  }
+  await f.apply('disable', 'beta')
+  const before = await f.project.store.read()
+  delete f.project.quiesce
+  f.plugin.framework += ' || ^9.0.0'
+  const manager = f.create()
+  const plan = await manager.plan(f.request('update'))
+  expect(plan.deactivate).toEqual([])
+  expect(plan.preserveActivations).toHaveLength(2)
+  await manager.apply(plan)
+  const after = await f.project.store.read()
+  expect(after.revision).toBe(before.revision + 1)
+  expect(after.migrations).toEqual(before.migrations)
+  for (const tenant of ['alpha', 'beta', 'gamma', 'unknown'])
+    expect(await manager.isEnabled('shared', tenant, 'notes')).toBe(['alpha', 'gamma'].includes(tenant))
+  await expect(manager.apply(plan)).rejects.toThrow('Stale')
+})
+
+test('code continuity requires an exact trusted pair and cannot bypass migration safeguards', async () => {
+  const f = fixture()
+  await f.apply('install', 'alpha', 'dedicated')
+  await f.apply('enable', 'alpha', 'dedicated')
+  const from = lifecycleDigest(f.plugin)
+  f.plugin.version = '1.0.1'
+  const request = f.request('update', 'alpha', 'dedicated')
+  expect((await f.create().plan(request)).deactivate).toHaveLength(1)
+  const approval = { backendId: 'dedicated', from, to: lifecycleDigest(f.plugin) }
+  f.project.compatibleUpdates = [approval]
+  const plan = await f.create().plan(request)
+  expect(plan.preserveActivations).toHaveLength(1)
+  f.project.compatibleUpdates = []
+  await expect(f.create().apply(plan)).rejects.toThrow('Stale')
+  f.plugin.migrations.push({ id: '003', scope: 'database', sql: { sqlite: ['SELECT 1'] } })
+  f.project.compatibleUpdates = [{ ...approval, to: lifecycleDigest(f.plugin) }]
+  expect((await f.create().plan(request)).deactivate).toHaveLength(1)
+})
+
+test('bundle expansion carries dependency activations and rejects edited tenant selection', async () => {
+  const f = fixture()
+  const base = { id: 'base', version: '1.0.0', framework: f.plugin.framework, migrations: [] }
+  f.plugin.dependencies = { base: '^1.0.0' }
+  f.project.plugins.push(base)
+  f.project.bundles = { all: ['base', 'notes'] }
+  await f.apply('install')
+  await f.apply('enable')
+  base.framework += ' || ^8.0.0'
+  f.plugin.framework = base.framework
+  delete f.project.quiesce
+  const manager = f.create()
+  const direct = await manager.plan(f.request('update'))
+  expect(direct.preserveActivations).toHaveLength(2)
+  await expect(manager.apply({ ...direct, preserveActivations: [] })).rejects.toThrow('Stale')
+  const bundle = await manager.planBundle({ ...f.request('update'), pluginId: 'all' })
+  await manager.applyBundle(bundle)
+  expect(await manager.isEnabled('shared', 'alpha', 'notes')).toBe(true)
+  await manager.apply(await manager.plan(f.request('disable')))
+  expect(await manager.isEnabled('shared', 'alpha', 'notes')).toBe(false)
 })
