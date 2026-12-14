@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import { parseAccountMemberships, selectAccountTenant, initialPersonName } from './user-directory'
 test('multiple active tenants require a selection or an explicit default', () => {
- const memberships = [{tenantId:'tenant-a',role:'admin',active:true},{tenantId:'alneas',role:'member',active:true}]
+ const memberships = [{tenantId:'tenant-a',role:'admin',active:true},{tenantId:'tenant-b',role:'member',active:true}]
  expect(selectAccountTenant(parseAccountMemberships({memberships}))).toBeUndefined()
- expect(selectAccountTenant(parseAccountMemberships({memberships,defaultTenantId:'alneas'}))).toBe('alneas')
+ expect(selectAccountTenant(parseAccountMemberships({memberships,defaultTenantId:'tenant-b'}))).toBe('tenant-b')
  expect(selectAccountTenant(parseAccountMemberships({memberships:[{...memberships[0],active:false}]}))).toBeUndefined()
 })
 test('malformed, duplicated, inactive default and global roles cannot grant membership', () => {
