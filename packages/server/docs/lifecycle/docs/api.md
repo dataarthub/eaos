@@ -1863,12 +1863,12 @@ Prior release digests bound to the reviewed update plan.
 
 #### `previousReleases[].pluginId`
 
-Not documented in source.
+Plugin installed before the reviewed update.
 
 
 #### `previousReleases[].digest`
 
-Not documented in source.
+Lifecycle digest recorded for the installed release.
 
 
 #### `format`
@@ -2505,17 +2505,17 @@ Host-reviewed code transitions scoped to one backend and two exact lifecycle dig
 
 #### `compatibleUpdates[].backendId`
 
-Not documented in source.
+Backend on which the host approved this transition.
 
 
 #### `compatibleUpdates[].from`
 
-Not documented in source.
+Exact lifecycle digest of the approved source release.
 
 
 #### `compatibleUpdates[].to`
 
-Not documented in source.
+Exact lifecycle digest of the approved target release.
 
 
 #### `store`

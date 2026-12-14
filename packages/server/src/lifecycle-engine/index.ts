@@ -549,7 +549,12 @@ export interface LifecyclePlan {
   /** Existing enabled ledger keys to rebind in one write, only for compatible updates. */
   preserveActivations?: string[]
   /** Prior release digests bound to the reviewed update plan. */
-  previousReleases?: { pluginId: string; digest: string }[]
+  previousReleases?: {
+    /** Plugin installed before the reviewed update. */
+    pluginId: string
+    /** Lifecycle digest recorded for the installed release. */
+    digest: string
+  }[]
   /**
    * Plan discriminator; currently 1.
    */
@@ -610,7 +615,14 @@ export interface LifecyclePlan {
  */
 export interface LifecycleProject {
   /** Host-reviewed code transitions scoped to one backend and two exact lifecycle digests. */
-  compatibleUpdates?: readonly { backendId: string; from: string; to: string }[]
+  compatibleUpdates?: readonly {
+    /** Backend on which the host approved this transition. */
+    backendId: string
+    /** Exact lifecycle digest of the approved source release. */
+    from: string
+    /** Exact lifecycle digest of the approved target release. */
+    to: string
+  }[]
   /**
    * Cross-process locked atomic durable lifecycle store.
    */
